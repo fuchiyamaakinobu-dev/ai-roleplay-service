@@ -5,7 +5,7 @@ const audioIndex = new Map(audioDb.items.map((item) => [item.id, item]));
 let inspectionAcknowledgementSelection = null;
 let inspectionSemanticContext = null;
 let inspectionDecisionBefore = null;
-const ROLEPLAY_RELEASE = '20261126-1';
+const ROLEPLAY_RELEASE = '20261202-1';
 
 let speechRecognition = null;
 let speechListening = false;
