@@ -5,7 +5,7 @@ const audioIndex = new Map(audioDb.items.map((item) => [item.id, item]));
 let inspectionAcknowledgementSelection = null;
 let inspectionSemanticContext = null;
 let inspectionDecisionBefore = null;
-const ROLEPLAY_RELEASE = '20261126-1';
+const ROLEPLAY_RELEASE = '20261202-1';
 
 let speechRecognition = null;
 let speechListening = false;
@@ -1584,6 +1584,7 @@ function inspectionLastQuestionClause(text) {
     /(?:近く|近隣|最寄り).{0,20}(?:店舗|店).*(?:いかが|よろし)/.test(finalSentence)
     || /(?:連絡先|お電話).*(?:こちら|今お話し).*(?:よろし)/.test(finalSentence)
     || /お受け取りいただけますか/.test(finalSentence)
+    || /お?休みの日[、,]?(?:を)?(?:教えて|お聞かせ)/.test(finalSentence)
     || /(?:来店|お越し|来て)いただ.{0,65}(?:預かり(?:する)?こと|乗って.{0,16}帰).{0,8}(?:可能|大丈夫|よろし)/.test(finalSentence))) {
     return finalSentence + (/[？?]$/.test(source) ? source.slice(-1) : "");
   }
@@ -1824,7 +1825,9 @@ function normalizeKanjiScheduleHours(text) {
 }
 
 function extractScheduleTimeOptions(normalized) {
-  const scheduleText = normalizeKanjiScheduleHours(normalized);
+  const scheduleText = normalizeKanjiScheduleHours(normalized)
+    .replace(/(?<!\d)(1[3-9]|2[0-3])時([1-9]|1[01])時(?!間|点)/g,
+      (match, hour, repeatedHour) => Number(hour) === Number(repeatedHour) + 12 ? hour + "時" : match);
   const timeOptions = [...scheduleText.matchAll(/(\d{1,2})時(?!間|点)/g)].map((match) => {
     let hour = Number.parseInt(match[1], 10);
     const context = scheduleText.slice(Math.max(0, match.index - 24), match.index);
@@ -2105,7 +2108,7 @@ function analyzeStaff(text) {
     ...visitGuidance,
     closed_visit: /(?:ありがとうございました|失礼(?:いた|致)?します)(?=$|[。！？!?、,])/.test(normalized)
       || (state.currentState === "VISIT_GUIDANCE" && !isQuestion
-        && /(?:それでは|では)[、,]?お待ちしております(?:(?:ので)?[。、,]?よろしくお願い(?:いた)?します)?(?:[。、,]?ありがとうございます)?[。！!]*$/.test(normalized)),
+        && /お待ちしております(?:(?:ので)?[。、,]?(?:どうぞ)?よろしくお願い(?:いた)?します)?(?:[。、,]?ありがとうございます)?[。！!]*$/.test(normalized)),
     ambiguous,
     evidence: collectEvidence(normalized)
   };
@@ -2279,6 +2282,12 @@ function nextCustomerMessage(analysis, conversationIntent = null) {
     if (analysis.explained_visit_early_arrival || analysis.explained_visit_lock_nut) {
       return customerTurnFromAudio(scenario.audio.acceptedPickup);
     }
+    if (asksService) {
+      if (state.additionalServiceAnswered) return customerTurnFromAudio(scenario.audio.additionalServiceNone);
+      state.additionalServiceAnswered = true;
+      if (state.serviceTimeExplained) state.serviceTimeNeedsReconfirmation = true;
+      return customerTurnFromAudio(scenario.audio.additionalServiceRequest);
+    }
     return customerTurnFromAudio(scenario.audio.continueGeneric);
   }
 
@@ -2363,6 +2372,12 @@ function nextCustomerMessage(analysis, conversationIntent = null) {
     const contextualResponse = selectContextualCustomerResponse(analysis);
     if (contextualResponse) {
       state.currentState = "ALTERNATIVE_PROPOSAL";
+      const acceptableWorkTime = ["weekend", "time", "dayOffAvailability"].includes(state.resolutionType);
+      const eveningOnly = state.transcript.some(message => message.role === "customer" && message.audioId === "objectionWork03");
+      if (acceptableWorkTime && analysis.has_concrete_schedule
+        && (!eveningOnly || Number.parseInt(analysis.schedule_time_options[0], 10) >= 16)) {
+        return selectAppointmentTimeOption(analysis) || contextualResponse;
+      }
       return contextualResponse;
     }
     if (["distance", "drivingConfidence"].includes(state.pickupReason || state.currentObjection)
@@ -3037,7 +3052,7 @@ function isInspectionDeadlineDateCandidate(normalized, date) {
 function inspectionAdmissionScheduleText(text) {
   const normalized = normalizeScriptedText(text);
   // 翌日と明示されず、返却の日付を直接伝えた場合も、入庫日には含めない。
-  const datedReturn = /(?:\d{1,2}月)?\d{1,2}日(?:の)?(?:午前中?|午後|朝|夕方|夜)?(?:\d{1,2}時(?:半|\d{1,2}分)?)?(?:頃|ごろ|ぐらい|くらい)?(?:までに|に|は|が|で)?[、,]?(?:お?車(?:を|の)?)?(?:お引き渡し|お渡し|お返し|返却|お届け)/g;
+  const datedReturn = /(?:(?:\d{1,2}月)?\d{1,2}日(?:の)?|(?:その日|当日)(?:の|は|に)?。?)(?:午前中?|午後|朝|夕方|夜)?(?:\d{1,2}時(?:半|\d{1,2}分)?)?(?:頃|ごろ|ぐらい|くらい)?(?:までに|に|は|が|で)?[、,]?(?:お?車(?:を|の)?)?(?:お?引き渡し|お渡し|お返し|返却|お届け)/g;
   return normalized
     .replace(/(?:翌日|作業後|返却(?:日時|日)?は|納車(?:日時|日)?は)[^。！？!?]*(?:お引き渡し|引き渡し|お渡し|お返し|返却|納車|お届け)[^。！？!?]*/g, "")
     .replace(datedReturn, "");
@@ -3089,8 +3104,8 @@ function inspectionAppointmentDateCandidates(text) {
 function inspectionAppointmentProposalMatch(text) {
   const normalized = inspectionAdmissionScheduleText(text);
   const dates = inspectionAppointmentDateCandidates(normalized);
-  if (dates.length !== 1) return null;
   const date = dates[0];
+  if (!date || dates.some(item => item.month !== date.month || item.day !== date.day)) return null;
   const following = normalized.slice(date.end);
   const timeMatches = [...following.matchAll(/(午前|午後)?(\d{1,2})時(?!間)(?:(半)|(\d{1,2})分)?/g)];
   const correctedTime = timeMatches.length === 2
@@ -3930,7 +3945,9 @@ function asksInspectionDayPreference(text) {
   if (/\d{1,2}月\d{1,2}日/.test(normalized) || /\d{1,2}日/.test(normalized)) return false;
   const hasDayChoice = /(?:平日|土日|週末|曜日)/.test(normalized);
   const asksPreference = /(?:どちら|希望|都合|よろしい|良い|いかが)/.test(normalized);
-  return hasDayChoice && asksPreference && isScriptedQuestion(normalized);
+  const asksAboutDaysOff = /(?:土日|週末)(?:は|が)?お?休み(?:でございます|です)(?:でしょう)?か/.test(normalized)
+    || /お?休みの日[、,]?(?:を)?(?:教えて|お聞かせ)/.test(normalized);
+  return ((hasDayChoice && asksPreference) || asksAboutDaysOff) && isScriptedQuestion(normalized);
 }
 
 function scriptedRetryForMissingDetails(text, step) {
@@ -4530,7 +4547,9 @@ function inspectionPickupVisitResponse(reason, text = "") {
     return { text: "近くのお店は、どちらのお店になりますか？", audioId: "inspection_nearby_store_question_customer" };
   }
   if (reason === "work") {
-    return state.variantSeed % 2 === 0
+    const unspecifiedDayOff = /お?休み/.test(normalizeScriptedText(text))
+      && !/(?:\d{1,2}時|午前|午後|夕方)/.test(normalizeScriptedText(text));
+    return unspecifiedDayOff || state.variantSeed % 2 === 0
       ? { text: "土日なら持って行けるかもしれません。", audioId: "inspection_pickup_visit_weekend" }
       : { text: "その時間なら持って行けそうです。", audioId: "inspection_pickup_visit_time" };
   }
@@ -4635,6 +4654,7 @@ function asksInspectionPickupArrangementConfirmation(text) {
     || !state.inspectionPickupActive || !["reason", "proposal", "location"].includes(state.inspectionPickupPhase)) return false;
   const q = normalizeScriptedText(inspectionLastQuestionClause(text));
   return isScriptedQuestion(q)
+    && !asksInspectionPickupLocation(q)
     && /(?:引取|引き取|取りに)/.test(q)
     && /(?:手配|受付|伺|承|お願い|進め|引取で|引き取りで)/.test(q)
     && /(?:よろしい|よろしかった|大丈夫|いいですか|いいでしょうか)/.test(q)
@@ -4963,17 +4983,15 @@ function inspectionVisitStoreSelection() {
 
 function handleInspectionPickupPriorityReply(text, decisionText, questionsOnly = false) {
   // 理由相談中でも、最後に引取場所を尋ねられたら自宅を回答する。
-  if (state.inspectionPickupActive && isScriptedQuestion(decisionText)
-    && /(?:引取|引き取り|取りに)/.test(normalizeScriptedText(decisionText))
-    && /(?:場所|住所|引取先|引き取り先)/.test(normalizeScriptedText(decisionText))
+  if (state.inspectionPickupActive && asksInspectionPickupLocation(decisionText)
     && /(?:どこ|どちら)/.test(normalizeScriptedText(decisionText))) {
     rememberFutureScriptedAchievements(text, -1);
     state.inspectionPickupOutcome = "pickup";
     state.inspectionPickupPhase = "confirmation";
     state.turn += 1;
-    addMessage("customer", "自宅に取りに来てもらえますか？", {
-      audioId: "inspection_pickup_location_customer"
-    });
+    const id = state.pickupAudioMemory?.location === "workplace"
+      ? "inspection_pickup_workplace_request" : "inspection_pickup_location_customer";
+    addMessage("customer", audioIndex.get(id).text, {audioId: id});
     renderProgress();
     return true;
   }
@@ -5501,6 +5519,15 @@ function handleScriptedStaffReply(text) {
   if (answerInspectionPartialAppointment(text)) return;
   if (answerInspectionTimePreference(text)) return;
   if (answerInspectionFocusedFallback(text)) return;
+  if (isPickupInspectionScenario() && state.inspectionPickupOutcome === "visit"
+    && !state.proposedAppointment && !state.inspectionBookingCancelled
+    && /ご?予約(?:に(?:なって|なり)|を(?:承りました|お取りしました))/.test(normalizeScriptedText(text))) {
+    const appointment = inspectionAppointmentProposalMatch(text);
+    if (appointment && !inspectionAppointmentBeforeAvailableFrom(text)) {
+      state.inspectionAppointmentCandidate = {text, ...appointment};
+      confirmInspectionPickupAppointmentCandidate();
+    }
+  }
   if (handleInspectionInstructionReply(text)) return;
 
   if (handleInspectionBookingOutcome(text)) return;
@@ -7306,7 +7333,9 @@ function inspectionVisitWithLoanerContext(text) {
     || /(?:代車.{0,10}(?:必要|不要|使い|利用)|何時|いつ|何日|返却|返し|納車)/.test(q)) return false;
   return /ドライブがてら/.test(n)
     || /(?:来店|お越し|来ていただ|持って来).{0,25}(?:いかが|可能|いただ|できます)/.test(n)
-    || /(?:用意|手配|準備).{0,30}(?:ので|から|ますし).{0,20}(?:来店|お越し|来ていただ|持って来)/.test(n);
+    || /(?:用意|手配|準備).{0,30}(?:ので|から|ますし).{0,20}(?:来店|お越し|来ていただ|持って来)/.test(n)
+    || /(?:取りに|引取|引き取り).{0,48}(?:伺い|伺う|引取).{0,12}できない/.test(n)
+      && /代車.{0,20}対応/.test(q);
 }
 
 function answerInspectionVisitWithLoaner(text) {
@@ -7339,7 +7368,7 @@ function inspectionSpeechAnalysisCandidates(text) {
   const returnQuestion = /^(?:いかがですか|いかがでしょうか|よろしいですか|よろしいでしょうか)[？?。]*$/.test(q)
     ? n.split(/[。！？!?]/).filter(Boolean).at(-1) || q : q;
   if (/(?:引き渡し|お渡し|お返し|返却|納車|お届け|お受け取り)/.test(returnQuestion)
-    && /(?:翌日|作業後|終わ|完了|返却|納車)/.test(n)
+    && /(?:翌日|その日|当日|作業後|終わ|完了|返却|納車)/.test(n)
     && /(?:時|日|作業後|終わ)/.test(n)
     && (!inspectionAppointmentDateCandidates(text).length || /お受け取り/.test(returnQuestion))) {
     action = 'inspection_return_confirmation';
@@ -7507,12 +7536,19 @@ function inspectionAllSpeechCandidates(text) {
 // wording first. Keep legacy candidates for stateful booking/collection actions.
 function inspectionSemanticCandidates(text) {
   if (inspectionMultipleDateChoice(text)) return [];
-  if (!isVehicleInspectionScenario() || state.ended) return [];
+  if (!isVehicleInspectionScenario() || state.ended || isInspectionFinalClosingThanks(text)) return [];
   if (inspectionAddressConfirmation(text)) return [{id:'inspection_confirmed_booking_time_customer',action:'inspection_ack_consent',text:'大丈夫ですよ。'}];
   const nearby = inspectionNearbyStoreCandidate(text);
   if (nearby) return [{id:nearby,action:'inspection_pickup_choice',text:audioIndex.get(nearby).text}];
   if (inspectionVisitWithLoanerContext(text)) return inspectionSpeechAnalysisCandidates(text);
-  if (asksInspectionGlassDamage(inspectionLastQuestionClause(text))) return inspectionFocusedCandidates(text) || [];
+  const scheduleReply = inspectionSpeechAnalysisCandidates(text);
+  if (scheduleReply[0]?.action === "inspection_return_confirmation") return scheduleReply;
+  const question = inspectionLastQuestionClause(text);
+  if (asksInspectionGlassDamage(question) || asksInspectionOilChangeOffer(question)
+    || (/休み/.test(question) && asksInspectionDayPreference(question))
+    || (/(?:追加|ご用命|車検以外)/.test(question) && asksInspectionAdditionalServiceFollowUp(question))) {
+    return inspectionFocusedCandidates(text) || [];
+  }
   const candidates = [];
   const add = (id, action) => {
     const item = audioIndex.get(id);
@@ -7547,7 +7583,10 @@ function inspectionSemanticSelectionValid(text, selection, candidate) {
     inspection_identity:'identity',inspection_call_permission:'consent',inspection_weekday:'weekday',
     inspection_booking_intent:'booking_intent'};
   const topic = candidate.id === 'inspection_vehicle_condition_no_concerns' ? 'work' : topics[candidate.action];
-  if (hasCompleteInspectionAppointmentProposal(inspectionLastQuestionClause(text)) && !inspectionReplyFocus(text)?.topic) return false;
+  const question = inspectionLastQuestionClause(text);
+  const asksBareConsent = /^(?:いかが|よろしい|大丈夫)(?:ですか|でしょうか)[？?。]*$/.test(normalizeScriptedText(question));
+  if ((hasCompleteInspectionAppointmentProposal(question) || (asksBareConsent && hasCompleteInspectionAppointmentProposal(text)))
+    && !inspectionReplyFocus(text)?.topic) return false;
   if (!topic || !(selection.kind === 'question' || candidate.action === 'inspection_booking_intent' && selection.kind === 'request') || selection.topic !== topic
     || !selection.evidence?.trim() || !text.includes(selection.evidence)) return false;
   const answerTarget = selection.answerTarget ?? selection.evidence;
@@ -7558,7 +7597,7 @@ function inspectionSemanticSelectionValid(text, selection, candidate) {
   if (!answerTarget.trim() || !text.includes(answerTarget)) return false;
   // Compare quoted spans, not vocabulary. A prior question must not win over the
   // final question, but the model may omit fillers/punctuation in that final span.
-  const target = normalizeScriptedText(inspectionLastQuestionClause(text)).replace(/[。？?！!]+$/,'');
+  const target = normalizeScriptedText(question).replace(/[。？?！!]+$/,'');
   const quoted = normalizeScriptedText(answerTarget).replace(/[。？?！!]+$/,'');
   return !!quoted && (target.endsWith(quoted) || quoted.endsWith(target));
 }
@@ -7641,6 +7680,9 @@ function handleInspectionLlmReply(text) {
   // 来店・代車を一緒に提案されたときは、来店手段の相談を先に済ませる。
   // 来店時に必要な代車だけを尋ねる後続の質問とは区別する。
   const question = inspectionLastQuestionClause(text);
+  if (isPickupInspectionScenario() && state.inspectionPickupActive
+    && /(?:どこ|どちら)/.test(question) && asksInspectionPickupLocation(question)
+    && handleInspectionPickupPriorityReply(text, question, true)) return;
   if (isPickupInspectionScenario() && !state.inspectionPickupPhase && !state.inspectionPickupActive
     && !state.proposedAppointment && !state.inspectionBookingCancelled
     && inspectionDirectArrivalConfirmation(text) && asksInspectionLoanerNeed(question)
@@ -7660,6 +7702,7 @@ function handleInspectionLlmReply(text) {
   resolver?.noteCandidates?.(candidates);
   const fallback = () => {
     if (answerInspectionMultipleDateChoice(text)) return;
+    if (candidates[0]?.action === "inspection_return_confirmation" && applyInspectionSpeechAnalysis(text)) return;
     const waiting = inspectionStoreWaitingCandidate(text);
     if (waiting) return applyPickupExtra(text,waiting);
     if (answerInspectionNearbyStore(text) || answerInspectionAddressConfirmation(text)) return;
@@ -8107,7 +8150,8 @@ function inspectionConversationMetricAchieved(metricKey) {
     if (!state.proposedAppointment || state.inspectionPickupPhase !== "resolved") return false;
     if (state.inspectionPickupOutcome === "visit") return true;
     if (state.inspectionPickupOutcome !== "pickup") return false;
-    return /(?:自宅|会社|職場|駐車場|住所)/.test(customerEvidence);
+    return Boolean(state.pickupAudioMemory?.location)
+      || /(?:自宅|会社|職場|駐車場|住所)/.test(customerEvidence);
   }
 
   // 最終採点は会話の順番ではなく、「確認したか・説明したか」を会話全体で判定する。
