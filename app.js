@@ -109,6 +109,10 @@ const els = {
   scoreBadge: document.querySelector("#scoreBadge"),
   scoreNumber: document.querySelector("#scoreNumber"),
   scoreSummary: document.querySelector("#scoreSummary"),
+  scoreDetails: document.querySelector("#scoreDetails"),
+  scoreCalculation: document.querySelector("#scoreCalculation"),
+  scorePenalties: document.querySelector("#scorePenalties"),
+  scoreMissedItems: document.querySelector("#scoreMissedItems"),
   goodList: document.querySelector("#goodList"),
   improveList: document.querySelector("#improveList"),
   judgementList: document.querySelector("#judgementList"),
@@ -1772,6 +1776,7 @@ function resetResults() {
   els.scoreBadge.textContent = "未採点";
   els.scoreNumber.textContent = "--";
   els.scoreSummary.textContent = "ロープレ終了後に表示されます。";
+  if (els.scoreDetails) els.scoreDetails.hidden = true;
   els.goodList.innerHTML = "";
   els.improveList.innerHTML = "";
   els.judgementList.innerHTML = "";
@@ -1925,7 +1930,7 @@ function asksInspectionCallTimingPermission(text) {
   // 「今おかけしている電話番号でよろしいですか」は、冒頭の通話可否ではなく
   // 3日前確認連絡の連絡先質問として扱う。電話番号・携帯・連絡先を含む質問を
   // ここで除外し、専用の連絡先回答分岐へ渡す。
-  if (/(?:電話番号|携帯|連絡先|この電話|同じ電話|今の電話|こちらの番号|この番号|今かけている番号)/.test(normalized)) {
+  if (/(?:電話番号|携帯|連絡先|この電話|同じ電話|今の電話|こちらの番号|この番号|今かけている番号|今お話し?しているお?電話)/.test(normalized)) {
     return false;
   }
   const hasCurrentCallContext = /(?:今(?!日)|ただいま|現在).{0,10}(?:お?電話|お話)/.test(normalized)
@@ -1948,14 +1953,20 @@ function serviceVisitGuidance(normalized) {
   const sentences = normalized.split(/[。！？!?]/);
   const fifteenMinutesEarly = /(?<![\d一二三四五六七八九十百千])(?:15|十五)分(?:ほど|[くぐ]らい|程度)?(?:前|早(?:く|め))/.source;
   const arrival = /(?:ご?来店|お越し|ご?入庫|来て)/.source;
+  const arrivalTimePrefix = `${fifteenMinutesEarly}(?:までに|を目安に|には?|の|で)?`;
+  // 早めの来店時刻と依頼の間に、音声認識が句点や短い言いよどみを挟むことがある。
+  const joinedArrival = normalized.replace(
+    new RegExp(`(${arrivalTimePrefix})(?:[。．、,]+(?:ええ|えー|あの)?|(?:ええ|えー|あの))[。．、,]*(?=${arrival})`, "g"),
+    "$1"
+  );
   const arrivalRequest = new RegExp(
-    `${fifteenMinutesEarly}(?:までに|を目安に|には?|の|で)?[、,]?(?:(?:当店|店舗|お店|受付)(?:に|へ))?${arrival}(?:を)?(?:ください|下さい|いただ|頂|もら|お願い)`
+    `${arrivalTimePrefix}[、,]?(?:(?:当店|店舗|お店|受付)(?:に|へ))?${arrival}(?:を)?(?:ください|下さい|いただ|頂|もら|お願い)`
     + `|${arrival}(?:は|時間は)[^、,]{0,20}?${fifteenMinutesEarly}(?:で|に)?(?:お願い|です|になります)`
   );
   const bringRequest = /(?:(?:お持ち|おもち)(?:いただ|頂|くださ|下さい)|持って(?:きて|来て|お越し)(?:いただ|頂|くださ|下さい|もら|ほしい)|(?:持参|持ち込み)(?:を|して|のうえ|するよう)?(?:いただ|頂|くださ|下さい|お願い)|(?:積んで|車内に入れて)(?:おいて)?(?:いただ|頂|くださ|下さい))/;
   const waived = /(?:なくて(?:も)?(?:結構|大丈夫|構いません|かまいません|問題ありません)|必要(?:は|が)?(?:ありません|ございません|ない)|不要|いりません|いただ(?:かなくて|けません)|持ってこないで|早く来なくて)/;
   return {
-    explained_visit_early_arrival: sentences.some((sentence) =>
+    explained_visit_early_arrival: joinedArrival.split(/[。！？!?]/).some((sentence) =>
       arrivalRequest.test(sentence) && !waived.test(sentence)),
     explained_visit_lock_nut: sentences.some((sentence) =>
       bringRequest.test(sentence) && !waived.test(sentence) && hasLockNutToolExpression(sentence))
@@ -2253,7 +2264,12 @@ function branchingWaitingCandidate() {
 }
 
 function nextCustomerMessage(analysis, conversationIntent = null) {
-  rememberCompletedCheckpoints(analysis);
+  const incompatibleTime = ["VISIT_PROPOSAL", "ALTERNATIVE_PROPOSAL", "APPOINTMENT_CONFIRMATION"].includes(state.currentState)
+    && serviceCustomerRequiresEvening()
+    && (analysis.schedule_time_options?.length
+      ? !analysis.schedule_time_options.some((time) => Number.parseInt(time, 10) >= 16)
+      : analysis.offered_morning_time_band);
+  rememberCompletedCheckpoints(incompatibleTime ? { ...analysis, has_schedule_time: false } : analysis);
   // LLM evidence is for reply routing only. Never add it to scoring analyses/checkpoints.
   const asksService = analysis.asked_service_request || analysis.asked_vehicle_concern
     || analysis.asked_additional_service || conversationIntent?.asksService === true;
@@ -2308,6 +2324,7 @@ function nextCustomerMessage(analysis, conversationIntent = null) {
 
   const waiting = branchingWaitingCandidate();
   if (waiting) return customerTurnFromAudio(waiting.id);
+  if (incompatibleTime) return customerTurnFromAudio("objectionWork03");
 
   if (state.currentState === "INSPECTION_REQUEST_RECEIVED") {
     if (state.serviceTimeExplained) return pickupRequestTurn();
@@ -2373,9 +2390,7 @@ function nextCustomerMessage(analysis, conversationIntent = null) {
     if (contextualResponse) {
       state.currentState = "ALTERNATIVE_PROPOSAL";
       const acceptableWorkTime = ["weekend", "time", "dayOffAvailability"].includes(state.resolutionType);
-      const eveningOnly = state.transcript.some(message => message.role === "customer" && message.audioId === "objectionWork03");
-      if (acceptableWorkTime && analysis.has_concrete_schedule
-        && (!eveningOnly || Number.parseInt(analysis.schedule_time_options[0], 10) >= 16)) {
+      if (acceptableWorkTime && analysis.has_concrete_schedule) {
         return selectAppointmentTimeOption(analysis) || contextualResponse;
       }
       return contextualResponse;
@@ -2442,6 +2457,10 @@ function unresolvedDistanceOrDrivingTurn() {
   return customerTurn(objectionTexts[selectedIndex], objectionAudio[selectedIndex]);
 }
 
+function serviceCustomerRequiresEvening() {
+  return state.transcript?.some((message) => message.role === "customer" && message.audioId === "objectionWork03");
+}
+
 function selectAppointmentTimeOption(analysis) {
   if (!state.appointmentDateConfirmed || !analysis.schedule_time_options?.length) return null;
 
@@ -2462,7 +2481,9 @@ function selectAppointmentTimeOption(analysis) {
 
   if (!analysis.has_multiple_schedule_times || timeOptions.length < 2) return null;
 
-  const choice = pickVariant(["earlier", "later"], "appointment-time-choice");
+  const choice = serviceCustomerRequiresEvening() && timeOptions[0] < 16
+    ? "later"
+    : pickVariant(["earlier", "later"], "appointment-time-choice");
   const selectedTime = choice === "later"
     ? timeOptions[timeOptions.length - 1]
     : timeOptions[0];
@@ -2501,15 +2522,24 @@ function selectObjection(analysis) {
 }
 
 function appointmentFollowUpTurn(analysis = {}) {
+  const staffText = state.transcript?.filter((message) => message.role === "staff").at(-1)?.text || "";
   if (state.currentObjection === "work" && !analysis.has_schedule_date && !analysis.has_schedule_time) {
-    const staff = state.transcript.filter((message) => message.role === "staff").at(-1);
-    const question = normalizeScriptedText(inspectionLastQuestionClause(staff?.text || ""));
+    const question = normalizeScriptedText(inspectionLastQuestionClause(staffText));
     if (/平日(?:でも|も|は).{0,12}(?:大丈夫|可能|よろし|いかが)/.test(question)
       && isScriptedQuestion(question)) {
       const constraint = state.transcript.filter((message) => message.role === "customer"
         && ["objectionWork02", "objectionWork03"].includes(message.audioId)).at(-1);
       if (constraint) return customerTurnFromAudio(constraint.audioId);
     }
+  }
+
+  if (serviceCustomerRequiresEvening()) {
+    if (analysis.offered_time_band_choice) return customerTurnFromAudio("objectionWork03");
+    if (state.appointmentDateConfirmed) return customerTurnFromAudio("appointmentTimeRepeat");
+  }
+  if (analysis.has_schedule_date && !analysis.has_schedule_time && !analysis.has_multiple_schedule_times
+    && /(?:[空開]いて(?:おり|い)?ます|空きが(?:あります|ございます))/.test(normalizeScriptedText(staffText))) {
+    return customerTurnFromAudio("appointmentTimeRepeat");
   }
 
   if (
@@ -2986,8 +3016,9 @@ function hasInspectionAvailabilityRequest(text) {
   const asksWhen = /いつ(?:ごろ|頃|が|なら|に)?(?:が|は)?(?:よろしい|良い|いい)/.test(normalized)
     && isScriptedQuestion(normalized);
   const asksForPreferredSlot = /都合(?:の|が)?(?:よろしい|よい|良い|いい)(?:お?日(?:にち|時|程)?|曜日|時(?:間(?:帯)?)?|とき)(?:とか|など)?(?:は|が)?(?:あります|ありません|ございます|ございません)(?:でしょう)?か/.test(normalized);
+  const asksForPreferredDate = /(?:ご?希望の(?:お?日(?:にち|時|程)?|曜日)|お?日(?:にち|時|程)(?:の|は)?(?:ご)?都合)(?:とか|など)?(?:は|が)?(?:あります|ありません|ございます|ございません)(?:でしょう)?か[。?？]*$/.test(normalized);
   return hasAvailabilityContext && (requestsCustomerChoice || asksWhenConvenient)
-    || asksWhen || asksForPreferredSlot;
+    || asksWhen || asksForPreferredSlot || asksForPreferredDate;
 }
 
 function hasDirectInspectionBookingInvitation(text) {
@@ -3130,7 +3161,7 @@ function hasInspectionScheduleQuestionIntent(normalized) {
 function asksOpenInspectionDatePreference(text) {
   const normalized = normalizeScriptedText(text);
   const hasPreference = /(?:希望|都合)/.test(normalized);
-  const hasDateContext = /(?:日程|日にち|日付|日取り|何日|いつ(?!も))/.test(normalized);
+  const hasDateContext = /(?:日程|日にち|日付|日取り|何日|いつ(?!も)|希望のお?日(?:とか|など|は|が|を|ございます|あります))/.test(normalized);
   const asksForAnswer = isScriptedQuestion(normalized)
     || /(?:教えて|お聞かせ|ございますでしょう)/.test(normalized);
   const asksWhenPlanWorks = /(?:いつ頃|いつごろ|いつ).{0,12}(?:予定|都合)/.test(normalized)
@@ -3345,6 +3376,8 @@ function hasInspectionDocumentGuidance(text) {
     && normalized.includes("自賠責");
 }
 
+const inspectionCurrentCallContact = /今お話し?している(?:お?電話|番号|連絡先)/;
+
 function inspectionTextHasSplitGuidanceKey(text, stepKey) {
   const normalized = normalizeScriptedText(text);
   if (stepKey === "explained_available_period") {
@@ -3360,7 +3393,8 @@ function inspectionTextHasSplitGuidanceKey(text, stepKey) {
     const hasReminderFragment = /(?:3日前|三日前)/.test(normalized)
       && /(?:連絡|電話)/.test(normalized);
     const hasContactFragment = /(?:この|同じ|今の|こちらの|今かけている).{0,8}(?:携帯|お?電話|連絡先|番号)/.test(normalized)
-      || /(?:携帯|電話番号|連絡先).{0,12}(?:よろしい|良い|大丈夫)/.test(normalized);
+      || /(?:携帯|電話番号|連絡先).{0,12}(?:よろしい|良い|大丈夫)/.test(normalized)
+      || inspectionCurrentCallContact.test(normalized);
     return hasReminderFragment || hasContactFragment;
   }
   return false;
@@ -3498,14 +3532,13 @@ function hasInspectionReminderContactConfirmation(text) {
   const asksKnownContact = /(?:この|同じ|今の|こちらの|今かけている|かけている).{0,8}(?:携帯|お?電話|連絡先|番号)/.test(conversationEvidence)
     || /今.{0,20}(?:お電話|電話).{0,20}番号/.test(conversationEvidence)
     || /(?:携帯|電話番号|連絡先).{0,12}(?:よろしい|良い|大丈夫)/.test(conversationEvidence)
-    || /(?:どちら|電話番号)/.test(conversationEvidence);
-  const hasContactQuestion = inspectionStaffConversationEvidence(
-    current,
-    "confirmed_reminder_contact"
-  ).split(/(?<=[。.!！?？])/).some((fragment) =>
+    || /(?:どちら|電話番号)/.test(conversationEvidence)
+    || inspectionCurrentCallContact.test(conversationEvidence);
+  const hasContactQuestion = conversationEvidence.split(/(?<=[。.!！?？])/).some((fragment) =>
     asksKnownContact
     && isScriptedQuestion(fragment)
-    && /(?:携帯|電話番号|連絡先|この電話|同じ電話|今の電話|こちらの番号|この番号|今かけている番号|かけているお?電話|お電話.{0,20}番号)/.test(fragment)
+    && (/(?:携帯|電話番号|連絡先|このお?電話|同じお?電話|今のお?電話|こちらの番号|この番号|今かけている番号|かけているお?電話|お電話.{0,20}番号)/.test(fragment)
+      || inspectionCurrentCallContact.test(fragment))
   );
   return hasThreeDayReminder && asksKnownContact && hasContactQuestion;
 }
@@ -3514,7 +3547,8 @@ function asksInspectionReminderContactDestination(text) {
   const normalized = normalizeScriptedText(text);
   if (asksInspectionIdentityConfirmation(text) || asksInspectionCallTimingPermission(text)) return false;
   return isScriptedQuestion(normalized)
-    && /(?:携帯|電話番号|連絡先|このお?電話|同じお?電話|今のお?電話|こちらのお?電話|こちらの番号|この番号|かけている(?:お?電話|番号)|(?:今|現在).{0,10}(?:お電話|電話))/.test(normalized)
+    && (/(?:携帯|電話番号|連絡先|このお?電話|同じお?電話|今のお?電話|こちらのお?電話|こちらの番号|この番号|かけている(?:お?電話|番号)|(?:今|現在).{0,10}(?:お電話|電話))/.test(normalized)
+      || inspectionCurrentCallContact.test(normalized))
     && /(?:よろしい|よろしかった|良い|大丈夫|どちら|どこ|お願いしますか)/.test(normalized);
 }
 
@@ -4515,11 +4549,16 @@ function inspectionNearbyStoreCandidate(text) {
     || !['distance','driving'].includes(state.inspectionPickupReason)) return null;
   const q = inspectionLastQuestionClause(text);
   const n = normalizeScriptedText(q);
-  if (!isScriptedQuestion(n) || !/(?:いかが|よろし)/.test(n)) return null;
+  const storeName = inspectionVisitStoreName(text);
   const previous = state.transcript.filter(m => m.role === 'customer').at(-1);
-  if (previous?.audioId === 'inspection_nearby_store_question_customer' && inspectionVisitStoreName(text))
+  const followsStoreQuestion = previous?.audioId === "inspection_nearby_store_question_customer";
+  const answersStoreName = followsStoreQuestion && (!isScriptedQuestion(n) || /(?:いかが|よろし)/.test(n));
+  if (storeName && answersStoreName
+    && !/(?:店舗|店|入庫|来店).{0,16}(?:できません|難しい|不可|ございません|ありません)/.test(normalizeScriptedText(text))) {
     return state.variantSeed % 3 === 0 ? 'inspection_pickup_still_requested' : 'inspection_pickup_visit_agreement';
-  if (/(?:近く|近隣|最寄り).{0,20}(?:店舗|店)/.test(n) && !inspectionVisitStoreName(q))
+  }
+  if (isScriptedQuestion(n) && /(?:いかが|よろし)/.test(n)
+    && /(?:近く|近隣|最寄り).{0,20}(?:店舗|店)/.test(n) && !storeName)
     return 'inspection_nearby_store_question_customer';
   return null;
 }
@@ -4532,7 +4571,10 @@ function answerInspectionNearbyStore(text) {
   markInspectionPickupMetric('pickup_circumstance_acknowledged',evidence.acknowledged,text);
   markInspectionPickupMetric('pickup_alternative_proposed',true,text);
   state.turn += 1;
-  addMessage('customer',audioIndex.get(id).text,{audioId:id,onReplyAccepted: message => {
+  const fallbackText = id === "inspection_pickup_still_requested"
+    ? "今回は引き取りでお願いしたいです。"
+    : inspectionPickupVisitResponse(state.inspectionPickupReason, text).text;
+  addMessage('customer',audioIndex.get(id)?.text || fallbackText,{audioId:id,onReplyAccepted: message => {
     if (message.audioId !== id || message.emergencyAudio) return;
     if (id === 'inspection_pickup_still_requested') {state.inspectionPickupOutcome='pickup';state.inspectionPickupPhase='location';}
     if (id === 'inspection_pickup_visit_agreement') {state.inspectionPickupOutcome='visit';state.inspectionPickupPhase='resolved';state.inspectionPickupActive=false;}
@@ -4957,7 +4999,7 @@ function inspectionVisitStoreName(text) {
   const normalized = normalizeScriptedText(text)
     .replace(/\d{1,2}月\d{1,2}日/g, "")
     .replace(/(?:午前|午後)?\d{1,2}時(?:半|\d{1,2}分)?/g, "");
-  const matches = [...normalized.matchAll(/(?:^|[、。]|近い|近くの|ですと|例えば|に|の|は)([一-龯ァ-ヶーA-Za-z0-9]{1,16}店)(?=という|と言う|って|に|で|へ|の|[、。]|$)/g)];
+  const matches = [...normalized.matchAll(/(?:^|[、。]|近い|近くの|ですと|例えば|に|の|は)([一-龯ァ-ヶーA-Za-z0-9]{1,16}店)(?=と(?:いう|言う|ある)|って|に|で|へ|の|[、。]|$)/g)];
   return matches.map((match) => match[1]).find((name) => !/^(?:店舗|近隣店|最寄店)$/.test(name)) || null;
 }
 
@@ -7584,9 +7626,12 @@ function inspectionSemanticSelectionValid(text, selection, candidate) {
     inspection_booking_intent:'booking_intent'};
   const topic = candidate.id === 'inspection_vehicle_condition_no_concerns' ? 'work' : topics[candidate.action];
   const question = inspectionLastQuestionClause(text);
+  const focusTopic = inspectionReplyFocus(text)?.topic;
+  const expectedTopic = focusTopic === "call_permission" ? "consent" : focusTopic;
+  if (expectedTopic && topic !== expectedTopic) return false;
   const asksBareConsent = /^(?:いかが|よろしい|大丈夫)(?:ですか|でしょうか)[？?。]*$/.test(normalizeScriptedText(question));
   if ((hasCompleteInspectionAppointmentProposal(question) || (asksBareConsent && hasCompleteInspectionAppointmentProposal(text)))
-    && !inspectionReplyFocus(text)?.topic) return false;
+    && !focusTopic) return false;
   if (!topic || !(selection.kind === 'question' || candidate.action === 'inspection_booking_intent' && selection.kind === 'request') || selection.topic !== topic
     || !selection.evidence?.trim() || !text.includes(selection.evidence)) return false;
   const answerTarget = selection.answerTarget ?? selection.evidence;
@@ -7788,7 +7833,7 @@ function answerInspectionPartialAppointment(text) {
   let admission = inspectionAdmissionTimeText(text);
   const partial = state.scriptedPartialReplies.inspectionPickupDate;
   // 候補日の直後の時刻回答では、同音の「開いて」も空き案内として扱う。
-  const availabilityAnswer = partial && admission.match(/^(?:はい[。.]?)?((?:午前|午後)?\d{1,2}時(?:半|\d{1,2}分)?(?:から|は|なら)?)(?:[空開]いて(?:おり|い)?ます|空き(?:が)?あります)[。.!！]*$/);
+  const availabilityAnswer = partial && admission.match(/^(?:はい[。.]?)?(?:お時間(?:は|が)?[。.]?)?((?:午前|午後)?\d{1,2}時(?:半|\d{1,2}分)?(?:から|は|なら)?)(?:[空開]いて(?:おり|い)?ます|空き(?:が)?あります)[。.!！]*$/);
   if (availabilityAnswer) admission = availabilityAnswer[1] + "空いております";
   // 「では21日」の月は直前の予約候補だけから補う。所要日数は補わない。
   if (partial && !/\d{1,2}月/.test(admission)
@@ -8040,50 +8085,53 @@ function scoreRoleplay() {
     }
     return Boolean(merged[metric.key]);
   };
-  const applicableMaximum = applicableMetrics.reduce((sum, metric) => sum + metric.points, 0);
-  const earnedPoints = applicableMetrics.reduce(
-    (sum, metric) => sum + (metricAchieved(metric) ? metric.points : 0),
-    0
-  );
-  let score = applicableMaximum > 0 ? Math.round((earnedPoints / applicableMaximum) * 100) : 0;
+  const applicablePoints = applicableMetrics.reduce((sum, metric) => sum + metric.points, 0);
+  const missedMetrics = applicableMetrics.filter((metric) => !metricAchieved(metric));
+  const earnedPoints = applicablePoints - missedMetrics.reduce((sum, metric) => sum + metric.points, 0);
+  const baseScore = applicablePoints > 0 ? Math.round((earnedPoints / applicablePoints) * 100) : 0;
   const penalties = [];
 
   if (merged.accepted_pickup && !merged.explained_visit_benefit) {
-    score -= 25;
-    penalties.push("来店提案前に引取を確定した可能性があります");
+    penalties.push({ points: 25, label: "来店メリットを説明する前に引取を確定しました",
+      feedback: "来店提案前に引取を確定した可能性があります" });
   }
   if (merged.pressured_customer) {
-    score -= 10;
-    penalties.push("来店を強く迫る表現がありました");
+    penalties.push({ points: 10, label: "来店を強く迫る表現がありました" });
   }
   if (merged.refused_pickup) {
-    score -= 10;
-    penalties.push("引取を強く拒否する表現がありました");
+    penalties.push({ points: 10, label: "引取を強く拒否する表現がありました" });
   }
   if (!proposalMatchesCustomerReason(merged)) {
-    score -= 15;
-    penalties.push("お客様の事情に合った提案を選ぶ必要があります");
+    penalties.push({ points: 15, label: "お客様の事情に合う提案が確認できませんでした",
+      feedback: "お客様の事情に合った提案を選ぶ必要があります" });
   }
+  const rawScore = baseScore - penalties.reduce((sum, item) => sum + item.points, 0);
+  const score = Math.max(0, Math.min(100, rawScore));
 
-  score = Math.max(0, Math.min(100, score));
-
-  const good = [];
-  const improve = [];
-  applicableMetrics.forEach((metric) => {
+  const missedItems = missedMetrics.map((metric) => {
     const action = metric.action || metric.label;
-    if (metricAchieved(metric)) good.push(`${action}ことができています`);
-    else if (metric.key === "explained_service_time" && state.serviceTimeNeedsReconfirmation) {
-      improve.push("追加作業を受け付けた後に、変更後の作業時間または時間に変更がないことを再案内しましょう");
+    let detail = `${action}ことを意識すると、より良い応対になります`;
+    if (metric.key === "explained_service_time" && state.serviceTimeNeedsReconfirmation) {
+      detail = "追加作業を受け付けた後に、変更後の作業時間または時間に変更がないことを再案内しましょう";
     }
-    else improve.push(`${action}ことを意識すると、より良い応対になります`);
+    if (metric.key === "asked_additional_service") {
+      const missing = [
+        ...(!state.serviceRequestAsked ? ["点検以外のご用命"] : []),
+        ...(!state.vehicleConcernAsked ? ["お車で気になる点"] : [])
+      ];
+      detail = `${missing.join("と")}を確認してください`;
+    }
+    return { label: metric.label, points: metric.points, detail };
   });
-  penalties.forEach((penalty) => improve.unshift(penalty));
-  const missingMetricKeys = applicableMetrics
-    .filter((metric) => !metricAchieved(metric))
-    .map((metric) => metric.key);
+  const good = applicableMetrics.filter(metricAchieved)
+    .map((metric) => `${metric.action || metric.label}ことができています`);
+  const improve = missedItems.map((item) => item.detail);
+  penalties.forEach((item) => improve.unshift(item.feedback || item.label));
+  const missingMetricKeys = missedMetrics.map((metric) => metric.key);
 
   return {
     score,
+    scoreDetails: { earnedPoints, applicablePoints, baseScore, rawScore, penalties, missedItems },
     good: good.slice(0, 4),
     improve: improve.slice(0, 4),
     recommendedTalkTitle: "次回の改善トーク",
@@ -8429,14 +8477,15 @@ function scoreScriptedRoleplay() {
   const completionMissing = storageEvidence.nonWaiting && !storageEvidence.completion;
   if (recapDateMismatch) achieved.recapped_appointment = false;
 
-  const retryCount = state.analyses.filter((analysis) =>
+  const retries = state.analyses.filter((analysis) =>
     analysis.scripted
     && analysis.blocked
     && analysis.noClarificationDeduction !== true
     && !achieved[analysis.stepKey]
     && !optionalAfterAppointmentKeys.has(analysis.stepKey)
     && !(analysis.stepKey === "proposed_appointment" && !achieved.proposed_appointment)
-  ).length;
+  );
+  const retryCount = retries.length;
   const unansweredQuestions = inspectionUnansweredQuestions();
   const insuranceGuidance = inspectionVoluntaryInsuranceGuidance();
   const insuranceBonus = insuranceGuidance ? 2 : 0;
@@ -8455,11 +8504,29 @@ function scoreScriptedRoleplay() {
   );
   const minimumAppointmentMissing = hasMinimumAppointmentMetric
     && !achieved.proposed_appointment;
-  const minimumAppointmentPenalty = minimumAppointmentMissing ? 20 : 0;
-  const score = Math.max(
-    0,
-    Math.min(100, baseScore + insuranceBonus - clarificationPenalty - minimumAppointmentPenalty - (completionMissing ? 5 : 0) - (damageChecked ? 0 : 5))
-  );
+  const penalties = [];
+  if (minimumAppointmentMissing) {
+    penalties.push({ points: 20, label: "具体的な入庫日と時刻が確定していません" });
+  }
+  if (completionMissing) {
+    penalties.push({ points: 5, label: "予定終了日と時刻の案内がそろっていません" });
+  }
+  if (!damageChecked) {
+    penalties.push({ points: 5, label: "ガラス・灯火類の損傷を確認していません" });
+  }
+  if (clarificationPenalty) {
+    const retryLabels = [...new Set(retries.map((item) =>
+      scenario.scoring.find((metric) => metric.key === item.stepKey)?.label
+    ).filter(Boolean))];
+    const reasons = [
+      ...(retryCount ? [`案内不足による聞き返し ${retryCount}回${retryLabels.length ? `（${retryLabels.join("・")}）` : ""}`] : []),
+      ...(unansweredQuestions.length ? [`未回答 ${unansweredQuestions.length}項目（${unansweredQuestions.map((item) => item.label).join("・")}）`] : [])
+    ];
+    penalties.push({ points: clarificationPenalty, label: "案内不足・質問への未回答",
+      detail: `${reasons.join("。")}。多い方の件数 × 2点（上限20点）` });
+  }
+  const rawScore = baseScore + insuranceBonus - penalties.reduce((sum, item) => sum + item.points, 0);
+  const score = Math.max(0, Math.min(100, rawScore));
   const good = applicableScoring
     .filter((metric) => achieved[metric.key])
     .map((metric) => storageEvidence.pickup && metric.key === 'explained_lock_and_arrival'
@@ -8467,27 +8534,40 @@ function scoreScriptedRoleplay() {
       : storageEvidence.storage && metric.key === 'explained_loaner'
         ? '代車の必要性を確認できています'
         : `${metric.action}ことができています`);
-  const improve = applicableScoring
-    .filter((metric) => !achieved[metric.key]
-      && !(recapDateMismatch && metric.key === "recapped_appointment"))
-    .map((metric) => {
-      if (metric.key === 'explained_loaner' && storageEvidence.storage) return '預かり車検に了承いただいた後は、代車が必要か確認してください（代車確認項目は未達）';
-      if (metric.key === 'explained_lock_and_arrival' && storageEvidence.pickup) return 'ロックナットを使用している場合の専用工具をご用意いただく案内をしてください（引取納車のため早め来店案内は不要）';
-      if (metric.key === "explained_duration_and_wait" && !state.inspectionMileageAsked) {
-        return "現在の走行距離を確認し、その結果に応じた作業時間・受付方法を案内してください";
-      }
-      if (metric.key === "explained_duration_and_wait" && typeof inspectionHighMileage === "function" && inspectionHighMileage()) {
-        return state.inspectionMileageVariant === "over60000" ? "6万km超の設定では、ワンデー車検でお預かりすることを案内してください" : "12万kmの設定では、待ち車検ではなくお預かり対応を案内してください";
-      }
-      if (metric.key === "explained_duration_and_wait" && state.inspectionMileageAsked) {
-        return "基本作業時間と店内で待てることを説明することを意識すると、より良い応対になります";
-      }
-      const specificImprovement = typeof inspectionSpecificImprovement === "function"
-        ? inspectionSpecificImprovement(metric.key)
-        : "";
-      if (specificImprovement) return specificImprovement;
-      return `${metric.action}ことを意識すると、より良い応対になります`;
-    });
+  const improvementFor = (metric) => {
+    if (recapDateMismatch && metric.key === "recapped_appointment") {
+      return "予約時と最終確認の日時が一致していません";
+    }
+    if (metric.key === 'explained_loaner' && storageEvidence.storage) return '預かり車検に了承いただいた後は、代車が必要か確認してください（代車確認項目は未達）';
+    if (metric.key === 'explained_lock_and_arrival' && storageEvidence.pickup) return 'ロックナットを使用している場合の専用工具をご用意いただく案内をしてください（引取納車のため早め来店案内は不要）';
+    if (metric.key === "explained_duration_and_wait" && !state.inspectionMileageAsked) {
+      return "現在の走行距離を確認し、その結果に応じた作業時間・受付方法を案内してください";
+    }
+    if (metric.key === "explained_duration_and_wait" && typeof inspectionHighMileage === "function" && inspectionHighMileage()) {
+      return state.inspectionMileageVariant === "over60000" ? "6万km超の設定では、ワンデー車検でお預かりすることを案内してください" : "12万kmの設定では、待ち車検ではなくお預かり対応を案内してください";
+    }
+    if (metric.key === "explained_duration_and_wait" && state.inspectionMileageAsked) {
+      return "基本作業時間と店内で待てることを説明することを意識すると、より良い応対になります";
+    }
+    const specificImprovement = typeof inspectionSpecificImprovement === "function"
+      ? inspectionSpecificImprovement(metric.key)
+      : "";
+    return specificImprovement || `${metric.action}ことを意識すると、より良い応対になります`;
+  };
+  const scoringLabel = (metric) => {
+    if (storageEvidence.pickup && metric.key === "explained_lock_and_arrival") return "ロックナット専用工具の案内";
+    if (storageEvidence.storage && metric.key === "explained_loaner") return "代車の必要性確認";
+    return metric.label;
+  };
+  const missedItems = applicableScoring.filter((metric) => !achieved[metric.key]).map((metric) => ({
+    key: metric.key,
+    label: scoringLabel(metric),
+    points: metric.points,
+    detail: improvementFor(metric)
+  }));
+  const improve = missedItems
+    .filter((item) => !(recapDateMismatch && item.key === "recapped_appointment"))
+    .map((item) => item.detail);
   if (unansweredQuestions.length) improve.unshift('お客様の質問への回答不足：'+unansweredQuestions.map(q=>q.label).join('・')+'（聞き返し減点と重複せず、未回答1項目につき2点・最大20点）');
   if (retryCount > 0) {
     improve.unshift(`案内不足によるお客様の聞き返しが${retryCount}回ありました`);
@@ -8515,8 +8595,7 @@ function scoreScriptedRoleplay() {
       : notApplicableReasons.has(metric.key)
       ? (reason ? "対象外（" + reason + "）" : "対象外")
       : achieved[metric.key] ? "○" : "要改善";
-    const label = storageEvidence.pickup && metric.key === 'explained_lock_and_arrival' ? 'ロックナット専用工具の案内' : storageEvidence.storage && metric.key === 'explained_loaner' ? '代車の必要性確認' : metric.label;
-    return `${label}: ${status}${attempts.length > 1 ? `（${attempts.length}回発話）` : ""}`;
+    return `${scoringLabel(metric)}: ${status}${attempts.length > 1 ? `（${attempts.length}回発話）` : ""}`;
   });
 
   judgements.push(`ガラス・灯火類の損傷確認: ${damageChecked ? '○' : '要改善（5点減点）'}`);
@@ -8525,6 +8604,8 @@ function scoreScriptedRoleplay() {
 
   return {
     score,
+    scoreDetails: { earnedPoints, applicablePoints, baseScore, rawScore, penalties, missedItems,
+      bonus: insuranceBonus ? { points: insuranceBonus, label: "任意保険の証券持参と補償内容の確認を案内" } : null },
     good: [...good.slice(0, 4), ...(insuranceGuidance ? ['任意保険の証券持参と契約・補償内容の確認をご案内できています（2点加点・上限100点）'] : [])],
     improve: [...improve.slice(0, 4), ...(!damageChecked ? ['ガラス・灯火類の損傷確認がありません（5点減点）。日時や作業時間を決める前に「フロントガラスやヘッドライト等に割れやヒビはありませんか？」と確認してください。'] : []), ...(!insuranceGuidance ? ['追加アドバイス（減点なし）：自動車保険（任意保険）の保険証券もお持ちいただき、当日に契約内容・補償内容を確認することをご案内しましょう。例：「自動車保険の保険証券もお持ちください。当日、補償内容を確認させていただきます。」'] : [])],
     recommendedTalkTitle: "推奨トーク",
@@ -8610,11 +8691,33 @@ function renderResults(result) {
     : result.score >= 60
       ? "基本はできています。お客様事情の受け止めと次の約束を強めると安定します。"
       : "引取依頼への対応手順をもう一度練習しましょう。");
+  if (els.scoreDetails && result.scoreDetails) {
+    const { earnedPoints, applicablePoints, baseScore, rawScore, penalties, missedItems, bonus } = result.scoreDetails;
+    const deduction = penalties.reduce((sum, item) => sum + item.points, 0);
+    const calculation = `基本点 ${baseScore}点（獲得 ${earnedPoints}点／対象配点 ${applicablePoints}点を100点換算）`;
+    const bonusText = bonus ? ` ＋ ${bonus.points}点（${bonus.label}）` : "";
+    const deductionText = deduction ? ` − ${deduction}点` : "";
+    const limitText = rawScore !== result.score
+      ? ` → ${result.score}点（0〜100点の範囲に調整）`
+      : "";
+    els.scoreCalculation.textContent = `${calculation}${bonusText}${deductionText} ＝ ${String(rawScore).replace(/^-/, "−")}点${limitText}`;
+    els.scorePenalties.innerHTML = scoreItemListHtml(penalties, "追加減点はありません", (points) => `−${points}点`);
+    els.scoreMissedItems.innerHTML = scoreItemListHtml(missedItems, "未達項目はありません", (points) => `配点 ${points}点`);
+    els.scoreDetails.hidden = false;
+  }
   els.goodList.innerHTML = listHtml(result.good);
   els.improveList.innerHTML = listHtml(result.improve);
   els.judgementList.innerHTML = listHtml(result.judgements);
   els.recommendedTalkTitle.textContent = result.recommendedTalkTitle || "推奨トーク";
   els.recommendedTalk.textContent = result.recommendedTalk;
+}
+
+function scoreItemListHtml(items, emptyMessage, formatPoints) {
+  if (!items.length) return listHtml([emptyMessage]);
+  return items.map(({ label, points, detail }) =>
+    `<li><strong>${formatPoints(points)}</strong> ${escapeHtml(label)}`
+      + (detail ? `<span>${escapeHtml(detail)}</span>` : "") + "</li>"
+  ).join("");
 }
 
 function listHtml(items) {
