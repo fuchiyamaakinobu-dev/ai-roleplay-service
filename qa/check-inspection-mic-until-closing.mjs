@@ -35,8 +35,8 @@ assert.match(
 );
 assert.match(
   source,
-  /function handleReply[\s\S]*?stopSpeechInput\(\{ preserveSession: isVehicleInspectionScenario\(\) \}\)/,
-  "スタッフ発話の送信時に車検ロープレの音声入力セッションが終了します"
+  /function handleReply[\s\S]*?stopSpeechInput\(\{ preserveSession: true \}\)/,
+  "スタッフ発話の送信時にロープレの音声入力セッションが終了します"
 );
 assert.match(
   source,

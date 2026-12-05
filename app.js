@@ -11,6 +11,7 @@ let speechRecognition = null;
 let speechListening = false;
 let speechRecognitionRunning = false;
 let speechRecognitionHasStarted = false;
+let speechStartStalls = 0;
 let speechSessionActive = false;
 let speechBaseText = "";
 let speechRestartTimer = null;
@@ -981,7 +982,7 @@ function inspectionNeutralReplyForContext(staff) {
 }
 
 function contextualInspectionAcknowledgement(role, text, options) {
-  if (options.semanticSelection) return {text, options};
+  if (options.semanticSelection || options.audioId === "inspection_closed_politely_customer") return {text, options};
   if (role !== "customer" || !isVehicleInspectionScenario()
     || !["はい。", "ええ。", "分かりました。", "お願いします。", "はい、お願いします。", "大丈夫ですよ。", "ありがとうございました。"].includes(text)) return {text, options};
   // Only substitute neutral replies. Never replace a date, preference, factual answer or question.
@@ -1239,10 +1240,9 @@ function beginAutomaticSpeechInput(noteText, retryCount = 0) {
     return false;
   }
 
-  clearStaffInput();
-  if (isVehicleInspectionScenario()) {
-    speechSessionActive = true;
-  }
+  // 会話を再開する際、まだ送信していない入力を新しい認識結果に引き継ぐ。
+  speechBaseText = els.staffInput?.value.trim() || "";
+  speechSessionActive = true;
   if (speechSessionRecoveryTimer) {
     window.clearTimeout(speechSessionRecoveryTimer);
     speechSessionRecoveryTimer = null;
@@ -1281,11 +1281,7 @@ function beginAutomaticSpeechInput(noteText, retryCount = 0) {
       && state.started
       && !state.ended
     ) {
-      els.speechNote.textContent = "音声入力の再開を続けています。";
-      speechSessionRecoveryTimer = window.setTimeout(() => {
-        speechSessionRecoveryTimer = null;
-        beginAutomaticSpeechInput(noteText, 0);
-      }, 600);
+      recoverUnresponsiveSpeech(noteText);
       return false;
     }
     speechSessionActive = false;
@@ -1309,17 +1305,26 @@ function scheduleSpeechStartWatchdog(noteText) {
   speechStartWatchdogTimer = window.setTimeout(() => {
     speechStartWatchdogTimer = null;
     if (!speechListening || speechRecognitionRunning || !speechSessionActive || state.ended) return;
-    // start()が例外を出さず、startイベントも返さないブラウザー停止を復旧する。
-    speechListening = false;
-    updateMicButtonPaused();
-    els.speechNote.textContent = "音声入力の応答がないため、自動的に再接続しています。";
-    try {
-      speechRecognition.abort();
-    } catch (_) {
-      // すでに停止している場合も復旧タイマーへ進む。
-    }
-    scheduleSpeechSessionRecovery(noteText, 350);
+    recoverUnresponsiveSpeech(noteText);
   }, 1800);
+}
+
+function recoverUnresponsiveSpeech(noteText) {
+  const exhausted = ++speechStartStalls >= 3;
+  speechListening = false;
+  updateMicButtonPaused();
+  els.speechNote.textContent = "音声入力の応答がないため、自動的に再接続しています。";
+  try {
+    speechRecognition.abort();
+  } catch (_) {
+    // すでに停止している場合も復旧タイマーへ進む。
+  }
+  if (exhausted) {
+    stopSpeechInput();
+    els.speechNote.textContent = "音声入力の開始に続けて失敗しました。入力内容は保持しています。マイクを押して再試行するか、文字入力で続けてください。";
+    return;
+  }
+  scheduleSpeechSessionRecovery(noteText, 350);
 }
 
 function scheduleSpeechSessionRecovery(noteText, delay = 2500) {
@@ -1930,7 +1935,7 @@ function asksInspectionCallTimingPermission(text) {
   // 「今おかけしている電話番号でよろしいですか」は、冒頭の通話可否ではなく
   // 3日前確認連絡の連絡先質問として扱う。電話番号・携帯・連絡先を含む質問を
   // ここで除外し、専用の連絡先回答分岐へ渡す。
-  if (/(?:電話番号|携帯|連絡先|この電話|同じ電話|今の電話|こちらの番号|この番号|今かけている番号|今お話し?しているお?電話)/.test(normalized)) {
+  if (/(?:電話番号|携帯|連絡先|この電話|同じ電話|今の電話|こちらの番号|この番号|今(?:かけて|お話し?して)いる(?:お?電話|番号))/.test(normalized)) {
     return false;
   }
   const hasCurrentCallContext = /(?:今(?!日)|ただいま|現在).{0,10}(?:お?電話|お話)/.test(normalized)
@@ -2832,7 +2837,7 @@ function hasInspectionWaitingChoiceOffer(text) {
 function asksInspectionWaitingMethodConfirmation(text) {
   const normalized = normalizeScriptedText(text);
   const hasWaitingContext = /(?:待|店内)/.test(normalized);
-  const asksCustomerToWait = /(?:お待ちいただけますか|お待ちになりますか|待たれますか|待っていただけますか)/.test(normalized);
+  const asksCustomerToWait = /(?:お待ちいただけ|お待ちになり|待たれ|待っていただけ)ます(?:でしょう)?か/.test(normalized);
   const deniesWaiting = /(?:待てません|待つことはできません|お待ちいただけません|店内待ちはできません)/.test(normalized);
   return hasWaitingContext && asksCustomerToWait && !deniesWaiting;
 }
@@ -3071,7 +3076,7 @@ function isInspectionDeadlineDateCandidate(normalized, date) {
   const followingText = normalized.slice(date.end, date.end + 14);
   const hasDeadlineLabel = /(?:満了日?|車検期限|有効期限)[^月日。！？!?]{0,8}$/.test(precedingText);
   const hasVehicleDeadlineWording = /車検[^予約日程]{0,10}$/.test(precedingText)
-    && /^(?:まで|となり|となって)/.test(followingText);
+    && /^(?:まで|となり|となって|と近くな)/.test(followingText);
   const misheardDeadline = /^[、,。.]*(?:に|が|で)?車検回り指(?:です|なんです)/.test(followingText)
     || (/車検の(?:件|ご?案内)[^。！？!?]{0,8}$/.test(precedingText)
       && /^(?:に|が|で)?木曜日を?迎/.test(followingText));
@@ -3085,6 +3090,7 @@ function inspectionAdmissionScheduleText(text) {
   // 翌日と明示されず、返却の日付を直接伝えた場合も、入庫日には含めない。
   const datedReturn = /(?:(?:\d{1,2}月)?\d{1,2}日(?:の)?|(?:その日|当日)(?:の|は|に)?。?)(?:午前中?|午後|朝|夕方|夜)?(?:\d{1,2}時(?:半|\d{1,2}分)?)?(?:頃|ごろ|ぐらい|くらい)?(?:までに|に|は|が|で)?[、,]?(?:お?車(?:を|の)?)?(?:お?引き渡し|お渡し|お返し|返却|お届け)/g;
   return normalized
+    .replace(/(\d{1,2}月\d{1,2}日)事項(?=(?:から)?(?:作業|車検|入庫).{0,8}(?:可能|できます|できる|開始))/g, "$1以降")
     .replace(/(?:翌日|作業後|返却(?:日時|日)?は|納車(?:日時|日)?は)[^。！？!?]*(?:お引き渡し|引き渡し|お渡し|お返し|返却|納車|お届け)[^。！？!?]*/g, "")
     .replace(datedReturn, "");
 }
@@ -5555,6 +5561,13 @@ function handleInspectionInstructionReply(text) {
 }
 
 function handleScriptedStaffReply(text) {
+  // 予約の確認後にお礼だけを受けたら、相づちを返さず次の案内を待つ。
+  if (state.proposedAppointment && isInspectionAcknowledgementOnlyAfterAppointment(text)) {
+    els.speechNote.textContent = "スタッフの案内の続きを待っています。";
+    renderProgress();
+    continueSpeechInputWithoutCustomerReply("音声入力中です。案内の続きを話してください。");
+    return;
+  }
   if (answerInspectionAddressConfirmation(text)) return;
   if (answerInspectionNearbyStore(text)) return;
   if (answerInspectionServiceDismissal(text)) return;
@@ -6415,18 +6428,6 @@ function handleScriptedStaffReply(text) {
     return;
   }
 
-  // 予約確定後の単独の受領表現には返答を重ねず、会話位置を保ったまま
-  // スタッフ入力を再開する。案内の前置き・言いかけは上の相づち分岐で処理済み。
-  if (
-    state.proposedAppointment
-    && isInspectionAcknowledgementOnlyAfterAppointment(text)
-  ) {
-    els.speechNote.textContent = "スタッフの案内の続きを待っています。";
-    renderProgress();
-    continueSpeechInputWithoutCustomerReply("音声入力中です。案内の続きを話してください。");
-    return;
-  }
-
   // スタッフの案内順が前後して、現在位置より前の未達項目を後から説明した場合も、
   // 会話全体からその項目を回収する。現在工程は後戻りさせず、実際に説明された
   // 内容へ自然に返答してから現在位置の続きを待つ。
@@ -7222,7 +7223,7 @@ function pickupAudioSettings() {
 }
 
 function inspectionStoreWaitingCandidate(text) {
-  if (!isVehicleInspectionScenario() || state.ended || state.scriptStep < 4
+  if (!isVehicleInspectionScenario() || state.ended || state.scriptStep < 4 || isInspectionFinalClosingThanks(text)
     || ['over60000','120000'].includes(state.inspectionMileageVariant)
     || state.inspectionLoanerRequested || ['loaner','family'].includes(state.inspectionWaitingMethod)) return null;
   const memory = state.pickupAudioMemory;
@@ -7722,6 +7723,9 @@ function applyInspectionLlmSelection(text, selection, semanticCandidates = null)
 }
 
 function handleInspectionLlmReply(text) {
+  if (state.proposedAppointment && isInspectionAcknowledgementOnlyAfterAppointment(text)) {
+    return handleScriptedStaffReply(text);
+  }
   // 来店・代車を一緒に提案されたときは、来店手段の相談を先に済ませる。
   // 来店時に必要な代車だけを尋ねる後続の質問とは区別する。
   const question = inspectionLastQuestionClause(text);
@@ -7800,8 +7804,13 @@ function inspectionMultipleDateChoice(text) {
   if (!isVehicleInspectionScenario() || state.ended || state.proposedAppointment) return false;
   const n = normalizeScriptedText(text);
   const q = normalizeScriptedText(inspectionLastQuestionClause(text));
-  return /(?:どちら|いかが)/.test(q) && /\d{1,2}月\d{1,2}日(?:か|と|、|\s)*\d{1,2}日/.test(n)
-    && !/(?:満了|期限|作業可能|以降|終了|返却|納車)/.test(n)
+  const choice = n.match(/\d{1,2}月\d{1,2}日(?:か|と|、|\s)*\d{1,2}日/);
+  if (!choice || !/(?:どちら|いかが)/.test(q)) return false;
+  const dates = inspectionAppointmentDateCandidates(n);
+  return dates.length === 2
+    && dates[0].index === choice.index
+    && dates[1].end === choice.index + choice[0].length
+    && !/(?:終了|返却|納車)/.test(n)
     && !asksCurrentMileage(q) && !asksInspectionVehicleConcerns(q) && !asksInspectionLoanerNeed(q);
 }
 function answerInspectionMultipleDateChoice(text) {
@@ -7935,7 +7944,7 @@ function handleReply(event) {
   if (!text) return;
   inspectionDecisionBefore = inspectionDecisionState();
 
-  stopSpeechInput({ preserveSession: isVehicleInspectionScenario() });
+  stopSpeechInput({ preserveSession: true });
   stopCustomerPlayback();
   clearStaffInput();
   addMessage("staff", text);
@@ -8739,6 +8748,7 @@ function setupSpeech() {
   speechRecognition.continuous = true;
 
   let recognitionStartedAt = 0;
+  let recognitionReceivedResult = false;
   let rapidEnds = 0;
   let networkFailures = 0;
   const stopFailedRecognition = (reason) => {
@@ -8760,9 +8770,7 @@ function setupSpeech() {
         return;
       }
       if (error?.name === "InvalidStateError" && speechSessionActive && !state.ended) {
-        speechRestartTimer = window.setTimeout(() => restartRecognition(0), 600);
-        updateMicButtonPaused();
-        els.speechNote.textContent = "音声入力の再開を続けています。";
+        recoverUnresponsiveSpeech("音声入力中です。話し終えると自動的に次へ進みます。");
         return;
       }
       speechSessionActive = false;
@@ -8772,8 +8780,20 @@ function setupSpeech() {
     }
   };
 
+  const scheduleRecognitionRestart = () => {
+    updateMicButtonPaused();
+    if (speechRestartTimer) window.clearTimeout(speechRestartTimer);
+    speechRestartTimer = window.setTimeout(() => {
+      speechRestartTimer = null;
+      if (!speechListening || state.ended) return;
+      speechBaseText = els.staffInput.value.trim();
+      restartRecognition();
+    }, 250);
+  };
+
   speechRecognition.addEventListener("start", () => {
     recognitionStartedAt = Date.now();
+    recognitionReceivedResult = false;
     speechRecognitionRunning = true;
     speechRecognitionHasStarted = true;
     clearSpeechStartWatchdog();
@@ -8785,12 +8805,14 @@ function setupSpeech() {
       }
       return;
     }
+    speechStartStalls = 0;
     updateMicButton(true);
     els.speechNote.textContent = "音声入力中です。話し終えると自動的に次へ進みます。";
   });
 
   speechRecognition.addEventListener("result", (event) => {
     if (!speechListening || state.ended) return;
+    recognitionReceivedResult = true;
     rapidEnds = 0;
     networkFailures = 0;
     const text = Array.from(event.results).map((result) => result[0].transcript).join("");
@@ -8801,6 +8823,7 @@ function setupSpeech() {
       const fullText = els.staffInput.value.trim();
       els.speechNote.textContent = "発言の完了を確認しています。";
       speechDecisionTimer = window.setTimeout(() => {
+        speechDecisionTimer = null;
         if (!speechListening || state.ended) return;
         if (looksLikeCompleteJapaneseSentence(fullText)) {
           stopSpeechInput({ preserveSession: true });
@@ -8825,17 +8848,12 @@ function setupSpeech() {
       return;
     }
 
-    rapidEnds = Date.now() - recognitionStartedAt < 2000 ? rapidEnds + 1 : 0;
+    rapidEnds = !recognitionReceivedResult && Date.now() - recognitionStartedAt < 2000 ? rapidEnds + 1 : 0;
     if (rapidEnds >= 3) {
       stopFailedRecognition("音声認識が連続してすぐに終了しました。");
       return;
     }
-    speechBaseText = els.staffInput.value.trim();
-    if (speechRestartTimer) window.clearTimeout(speechRestartTimer);
-    speechRestartTimer = window.setTimeout(() => {
-      if (!speechListening || state.ended) return;
-      restartRecognition();
-    }, 250);
+    scheduleRecognitionRestart();
   });
 
   speechRecognition.addEventListener("error", (event) => {
@@ -8846,28 +8864,23 @@ function setupSpeech() {
       return;
     }
     if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-      speechSessionActive = false;
-      speechListening = false;
-      updateMicButton(false);
+      stopSpeechInput();
       els.speechNote.textContent = "マイクの利用が許可されていません。ブラウザの設定を確認してください。";
       return;
     }
     if (event.error === "audio-capture") {
-      speechSessionActive = false;
-      speechListening = false;
-      updateMicButton(false);
+      stopSpeechInput();
       els.speechNote.textContent = "マイクを使用できません。Windowsとブラウザのマイク設定を確認してください。";
       return;
     }
     if (["network", "no-speech", "aborted"].includes(event.error) && speechListening && !state.ended) {
-      if (speechRestartTimer) window.clearTimeout(speechRestartTimer);
       els.speechNote.textContent = "音声入力を再開しています。";
-      speechRestartTimer = window.setTimeout(() => restartRecognition(), 250);
+      scheduleRecognitionRestart();
     }
   });
 
   els.micButton.addEventListener("click", () => {
-    if (speechListening || speechSessionActive) {
+    if (speechListening || speechSessionActive || speechInputStartTimer) {
       stopSpeechInput();
       els.speechNote.textContent = "音声入力を停止しました。内容を確認して送信してください。";
       return;
@@ -8878,7 +8891,8 @@ function setupSpeech() {
       return;
     }
 
-    speechSessionActive = isVehicleInspectionScenario();
+    speechSessionActive = true;
+    speechStartStalls = 0;
     rapidEnds = 0;
     networkFailures = 0;
     speechListening = true;
@@ -8915,10 +8929,10 @@ function updateMicButtonPaused() {
 function stopSpeechInput(options = {}) {
   const preserveSession = options.preserveSession === true
     && speechSessionActive
-    && isVehicleInspectionScenario()
     && state.started
     && !state.ended;
   speechSessionActive = preserveSession;
+  if (!preserveSession) speechStartStalls = 0;
   speechListening = false;
   if (speechInputStartTimer) {
     window.clearTimeout(speechInputStartTimer);
@@ -9008,7 +9022,7 @@ els.conversation.addEventListener("click", (event) => {
   if (message?.role === "customer") {
     const shouldRestartMic = message.role === "customer" && state.started && !state.ended;
     if (shouldRestartMic) {
-      stopSpeechInput({ preserveSession: isVehicleInspectionScenario() });
+      stopSpeechInput({ preserveSession: true });
     }
     const onFinished = shouldRestartMic ? startSpeechInputAfterCustomer : null;
     if (message.audioSrc) {
