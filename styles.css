@@ -1096,6 +1096,36 @@ textarea:focus {
   font-weight: 700;
 }
 
+.score-details h4 {
+  margin: 0 0 6px;
+  color: var(--navy);
+  font-size: 14px;
+}
+
+.score-details p,
+.score-details li span {
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.score-details p {
+  margin: 0 0 12px;
+}
+
+.score-details li + li {
+  margin-top: 6px;
+}
+
+.score-details li strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.score-details li span {
+  display: block;
+  font-weight: 400;
+}
+
 .recommended-talk {
   margin-bottom: 14px;
   padding: 12px;
@@ -1231,6 +1261,7 @@ textarea:focus {
   .status-pill,
   .scenario-panel,
   .result-save-status,
+  .score-details,
   .sticky-context,
   .progress-panel,
   .chat-actions,

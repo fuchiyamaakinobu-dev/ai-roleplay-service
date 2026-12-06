@@ -12,6 +12,7 @@ assert.notEqual(resultHandlerEnd, -1, "音声認識のresult処理を切り出�
 // Updated requirement: incomplete speech stays in the input, with no customer turn.
 const calls={};let timer,submits=0,stops=0;
 const eventContext={speechRecognition:{addEventListener:(name,fn)=>calls[name]=fn},speechListening:true,state:{ended:false},rapidEnds:0,networkFailures:0,speechBaseText:'',speechDecisionTimer:null,els:{staffInput:{value:''},speechNote:{textContent:''},replyForm:{requestSubmit:()=>submits++}},window:{clearTimeout(){},setTimeout:fn=>{timer=fn;return 1}},speechDecisionDelayMs:()=>0,looksLikeCompleteJapaneseSentence:t=>t.endsWith('お願いします。'),stopSpeechInput:()=>stops++};
+eventContext.recognitionReceivedResult = false;
 vm.createContext(eventContext);vm.runInContext(resultHandler,eventContext);
 const emit=t=>{const r=[{transcript:t}];r.isFinal=true;calls.result({results:[r]});timer();};
 emit('それから');assert.equal(submits,0);assert.equal(stops,0);assert.equal(eventContext.els.staffInput.value,'それから');

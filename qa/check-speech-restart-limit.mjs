@@ -5,6 +5,7 @@ const source=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
 const handlers={}, timers=new Map(); let next=0, now=1000;
 const mic={addEventListener:(n,f)=>handlers.click=f};
 const ctx=vm.createContext({Date:{now:()=>now},window:{SpeechRecognition:class {addEventListener(n,f){handlers[n]=f} start(){} stop(){}},setTimeout:f=>{timers.set(++next,f);return next},clearTimeout:id=>timers.delete(id)},els:{micButton:mic,staffInput:{value:'入力を保持'},speechNote:{}},state:{started:true,ended:false},speechRecognition:null,speechListening:true,speechSessionActive:false,speechRecognitionRunning:false,speechRecognitionHasStarted:false,speechRestartTimer:null,speechDecisionTimer:null,speechBaseText:'',clearSpeechStartWatchdog(){},scheduleSpeechStartWatchdog(){},updateMicButton(){},updateMicButtonPaused(){},isVehicleInspectionScenario:()=>false});
+Object.assign(ctx, { speechInputStartTimer: null, speechStartStalls: 0 });
 vm.runInContext('function stopSpeechInput(){speechListening=false;speechSessionActive=false;window.clearTimeout(speechRestartTimer)}',ctx);
 vm.runInContext(source.slice(source.indexOf('function setupSpeech()'),source.indexOf('function updateMicButton(')),ctx);
 vm.runInContext('setupSpeech()',ctx);

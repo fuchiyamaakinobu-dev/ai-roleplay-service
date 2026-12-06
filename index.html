@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AI接客ロープレ</title>
-  <link rel="stylesheet" href="./styles.css?v=20261118-2">
+  <link rel="stylesheet" href="./styles.css?v=20261206-1">
   <link rel="stylesheet" href="./industrial-theme.css?v=20261118-2">
   <script defer src="./theme-toggle.js?v=20261118-2"></script>
 </head>
@@ -186,6 +186,15 @@
           </div>
         </div>
 
+        <section class="result-section score-details" id="scoreDetails" aria-labelledby="scoreDetailsTitle" hidden>
+          <h3 id="scoreDetailsTitle">減点・未達の明細</h3>
+          <p id="scoreCalculation"></p>
+          <h4>総合点から引いた点数</h4>
+          <ul id="scorePenalties"></ul>
+          <h4>得点できなかった項目（100点換算前の配点）</h4>
+          <ul id="scoreMissedItems"></ul>
+        </section>
+
         <div class="result-section">
           <h3>良かった点</h3>
           <ul id="goodList"></ul>
@@ -223,6 +232,6 @@
   <script data-llm-public src="./lab/roleplay-bridge.js?v=20261118-2"></script>
   <script src="./scenario.js?v=20261119-1"></script>
   <script type="module" src="./results-store.js?v=20261118-2"></script>
-  <script src="./cloud-scenario.js?v=20261202-1"></script>
+  <script src="./cloud-scenario.js?v=20261206-1"></script>
 </body>
 </html>
