@@ -22,7 +22,7 @@ for (const id of ['vehicle-inspection-phone-followup','vehicle-inspection-pickup
     s.run(`state.scriptStep=${step}`);
     if (mode === 'off') s.run('window.ROLEPLAY_INTENT_ASSIST.enabled=()=>false');
     await s.say(text);
-    assert.equal(called, mode !== 'off');
+    assert.equal(called, false,'認識済みの希望日質問は既存ルールで返す');
     assert.equal(s.run('state.transcript.at(-1).text'), '土日がいいです。', `${id}/${step}/${mode}/${text}`);
     assert.equal(s.run('state.proposedAppointment'), null);
     count++;

@@ -70,19 +70,25 @@ const previous = calls; later.say('一緒に済ませておきたい整備はあ
 assert.equal(calls, previous, 'Later stages are outside initial integration scope');
 console.log('LLM返答連携: 既存MP3・採点分離・API節約・失敗復帰・二重送信防止・終了/切替後の返答破棄 OK');
 
-// Candidate selection overrides a false positive from the existing keyword rule.
+// A service-duration explanation goes to the existing rule, even with "オイル交換".
 let selectionRequest;
+let clearCalls = 0;
+const clear = session({ enabled: () => true, select: async () => { clearCalls++; } });
+clear.run('state.additionalServiceAnswered=true;state.currentState="ADDITIONAL_SERVICE_REQUEST"');
+await clear.say('かしこまりました。オイル交換ですね。オイル交換を含めて作業時間は60分、一時間かからない程度で終わりますが、店舗でお待ちいただけますでしょうか。');
+assert.equal(clearCalls, 0);
+assert.equal(clear.run('state.currentState'), 'PICKUP_REQUEST');
+assert.equal(clear.run('state.pickupRequested'), true);
+assert.equal(clear.run('state.serviceTimeExplained'), true);
+assert.notEqual(clear.run('state.transcript.at(-1).audioId'), 'additionalServiceNone');
 const selecting = session({ enabled: () => true, select: async request => {
   selectionRequest = request;
-  return { id: request.candidates.find(c => c.action === 'request_pickup').id };
+  return { id: request.candidates[0].id, kind:'question', topic:'work',
+    evidence:request.text, answerTarget:request.text };
 } });
-selecting.run('state.additionalServiceAnswered=true;state.currentState="ADDITIONAL_SERVICE_REQUEST"');
-await selecting.say('かしこまりました。オイル交換ですね。オイル交換を含めて作業時間は60分、一時間かからない程度で終わりますが、店舗でお待ちいただけますでしょうか。');
-assert.ok(selectionRequest);
-assert.equal(selecting.run('state.currentState'), 'PICKUP_REQUEST');
-assert.equal(selecting.run('state.pickupRequested'), true);
-assert.equal(selecting.run('state.serviceTimeExplained'), true);
-assert.notEqual(selecting.run('state.transcript.at(-1).audioId'), 'additionalServiceNone');
+await selecting.say('一緒に済ませておきたい整備はありますか？');
+assert.equal(selecting.run('state.transcript.at(-1).audioId'), 'additionalServiceRequest');
+assert.equal(selecting.run('state.serviceRequestAsked'), false);
 assert.ok(!selectionRequest.candidates.some(c => c.action === 'ask_time'));
 assert.ok(!('employeeCode' in selectionRequest));
 const bounded = session();

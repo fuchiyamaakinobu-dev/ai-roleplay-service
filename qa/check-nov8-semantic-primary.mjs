@@ -35,7 +35,7 @@ for(const stage of [0,4,7])for(const variant of ['30000','over60000','120000'])f
  assert.equal(s.run('state.inspectionReminderContactAnswered'),topic==='contact');
  assert.equal(s.run('state.proposedAppointment'),null);
  if(topic==='mileage')assert.match(reply.text,variant==='120000'?/12万/:variant==='over60000'?/6万/:/3万/);
- assert.ok(requested);count++;
+ assert.equal(Boolean(requested),![cases[0][0],cases[2][0]].includes(text),text);count++;
 }
 // Unavailable, held, malformed and rejected model outputs all preserve fallback.
 for(const mode of ['off','hold','error','invalid','wrong_topic','earlier_target']){

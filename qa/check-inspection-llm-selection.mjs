@@ -15,9 +15,11 @@ function session(id, select) {
  return {run:s=>vm.runInContext(s,c),say:text=>{c.input=text;return vm.runInContext('els.staffInput.value=input;handleReply({preventDefault(){}})',c)}};
 }
 export const fixtures=[];
+const paraphrase='オドメーターの数字を教えていただけます？';
 for(const id of ['vehicle-inspection-phone-followup','vehicle-inspection-pickup-delivery']) {
- const s=session(id,async req=>{ assert.equal(validSelection(req),true);fixtures.push(req);return {id:req.candidates.find(c=>c.action==='inspection_mileage').id} });
- await s.say('現在の走行距離は何キロでしょうか？');
+ const s=session(id,async req=>{ assert.equal(validSelection(req),true);fixtures.push(req);return {id:req.candidates.find(c=>c.action==='inspection_mileage').id,kind:'question',topic:'mileage',evidence:paraphrase,answerTarget:paraphrase} });
+ await s.say(paraphrase);
+ assert.equal(fixtures.at(-1)?.text,paraphrase,'未認識の言い換えをLLMへ送る');
  assert.match(s.run('state.transcript.at(-1).text'),/3万/);
  assert.equal(s.run('state.customerReplyPending'),false);
  assert.equal(s.run('state.proposedAppointment'),null);
@@ -34,10 +36,10 @@ assert.equal(pickup.run('state.inspectionPickupReason'),'distance');assert.equal
 assert.match(pickup.run('state.transcript.at(-1).text'),/遠い/);
 assert.equal(pickup.run('applyInspectionLlmSelection("場所はどちらですか？",{id:"inspection_pickup_location_customer"})'),false);
 const stale=session('vehicle-inspection-phone-followup',()=>new Promise(r=>{stale.release=r}));
-const pending=stale.say('走行距離は何キロですか？'); await Promise.resolve();
+const pending=stale.say(paraphrase); await Promise.resolve();
 stale.run('state.ended=true');stale.release({id:'inspection_current_mileage_customer'});await pending;
 assert.equal(stale.run('state.transcript.length'),1);
 const fail=session('vehicle-inspection-phone-followup',async()=>({id:'not-allowed'}));fail.run('handleScriptedStaffReply=()=>state.legacyCalled=true');
-await fail.say('走行距離は何キロですか？');assert.equal(fail.run('state.legacyCalled'),true);
+await fail.say(paraphrase);assert.equal(fail.run('state.legacyCalled'),true);
 console.log('車検LLM: 上級/応用・距離設定・MP3・引取理由保持・予約保護・遅延破棄・失敗復帰 OK');
 export { session };

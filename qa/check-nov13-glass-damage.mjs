@@ -30,7 +30,9 @@ for(const scenario of ['vehicle-inspection-phone-followup','vehicle-inspection-p
  s.run('state.transcript='+JSON.stringify([{role:'staff',text:compound}]));assert.equal(s.run('scoreScriptedRoleplay().score'),missing.score+5);assert.match(s.run('scoreScriptedRoleplay().judgements.join(" ")'),/損傷確認: ○/);count+=3;
 }
 const compoundSession=session('vehicle-inspection-phone-followup',async()=>null);
+compoundSession.run('startSpeechInputAfterCustomer=()=>{};');
 await compoundSession.say(question+'現在の走行距離は何キロですか？');
+assert.match(compoundSession.run('state.transcript.at(-2).text'),/大丈夫/);
 assert.match(compoundSession.run('state.transcript.at(-1).text'),/3万/);
 await compoundSession.say('オイル交換は必要ですか？');
 assert.match(compoundSession.run('state.transcript.at(-1).text'),/オイル/);
