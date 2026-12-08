@@ -22,7 +22,7 @@ for(const id of ['vehicle-inspection-phone-followup','vehicle-inspection-pickup-
  await s.say('当日はトランクの荷物を降ろし、車検証と納税証明書をお持ちください。');
  assert.equal(s.run('state.transcript.at(-1).text'),'分かりました。',id+'/'+mode);
  assert.equal(s.run('state.transcript.at(-1).audioId'),'inspection_explained_lock_and_arrival_customer');
- assert.equal(s.calls(),mode==='off'?0:1);
+ assert.equal(s.calls(),0,'明確な依頼の相づちは既存ルールで返す');
  assert.equal(s.run('state.proposedAppointment'),null);
  const consent=ackSession(id,mode);
  consent.run("state.scriptStep=scenario.steps.findIndex(s=>s.key==='confirmed_booking_time');state.proposedAppointment={month:'8',day:'30',hour:'10',minute:0};state.inspectionPickupPhase='resolved';state.inspectionPickupOutcome='visit';");

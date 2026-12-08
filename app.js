@@ -5,7 +5,7 @@ const audioIndex = new Map(audioDb.items.map((item) => [item.id, item]));
 let inspectionAcknowledgementSelection = null;
 let inspectionSemanticContext = null;
 let inspectionDecisionBefore = null;
-const ROLEPLAY_RELEASE = '20261206-1';
+const ROLEPLAY_RELEASE = '20261208-2';
 
 let speechRecognition = null;
 let speechListening = false;
@@ -846,6 +846,7 @@ function commitMessage(role, text, options = {}) {
     at: new Date().toISOString(),
     audioId: registeredCustomerMessage.audioId,
     audioSrc: audioPath(registeredCustomerMessage.audioId),
+    ...(options.answerTarget ? {decision: {answerTarget: options.answerTarget}} : {}),
     ...(options.emergencyAudio ? {emergencyAudio:options.emergencyAudio} : {}),
     hiddenFromConversation: options.hiddenFromConversation === true
   };
@@ -882,7 +883,7 @@ function commitMessage(role, text, options = {}) {
   }
   renderConversation();
   renderProgress();
-  if (role === "customer") {
+  if (role === "customer" && !options.deferCustomerPlayback) {
     const onCustomerFinished = options.skipSpeechInputRestart === true
       ? null
       : startSpeechInputAfterCustomer;
@@ -891,7 +892,7 @@ function commitMessage(role, text, options = {}) {
     } else if (onCustomerFinished) {
       onCustomerFinished();
     }
-  } else if (role !== "staff" && message.audioSrc && els.audioEnabled.checked) {
+  } else if (role !== "staff" && role !== "customer" && message.audioSrc && els.audioEnabled.checked) {
     playAudio(message.audioSrc, message.text, false);
   }
   if (typeof options.onCommitted === "function") options.onCommitted(message);
@@ -988,6 +989,9 @@ function contextualInspectionAcknowledgement(role, text, options) {
   // Only substitute neutral replies. Never replace a date, preference, factual answer or question.
   const staff = state.transcript.filter(m => m.role === "staff").at(-1)?.text;
   if (!staff) return {text, options};
+  if (options.audioId === "inspection_confirmed_booking_time_customer"
+    && inspectionReplyFocus(staff)?.topic === "call_permission"
+    && hasExplicitBookingContinuationConfirmation(staff)) return {text, options};
   const explicitId = ['はい。','ええ。','ありがとうございました。'].includes(text) ? inspectionNeutralReplyForContext(staff) : null;
   const explicit = explicitId && audioIndex.get(explicitId);
   if (explicit) return {text:explicit.text,options:{...options,audioId:explicit.id}};
@@ -1078,12 +1082,14 @@ function addMessage(role, text, options = {}) {
   }
   if (role === 'customer' && options.audioId === 'inspection_confirmed_reminder_contact_customer') {
     const latest = state.transcript.filter(m=>m.role==='staff').at(-1)?.text || '';
-    if (!options.semanticSelection && !asksInspectionReminderContactDestination(inspectionLastQuestionClause(latest))) {
+    if (!options.semanticSelection && !asksInspectionReminderContactDestination(options.answerTarget || inspectionLastQuestionClause(latest))) {
       text = 'はい。'; options = {...options,audioId:'inspection_thanked_customer_retry'};
     }
   }
-  ({text, options} = contextualInspectionAcknowledgement(role, text, options));
-  if (role === 'customer') ({text, options} = guardInspectionFinalQuestionReply(text, options));
+  if (!options.answerTarget) {
+    ({text, options} = contextualInspectionAcknowledgement(role, text, options));
+    if (role === 'customer') ({text, options} = guardInspectionFinalQuestionReply(text, options));
+  }
   if (role === "customer" && isPickupInspectionScenario() && state.pickupAudioMemory
     && !state.pickupAudioMemory.location && options.audioId === "inspection_pickup_location_customer") {
     state.pickupAudioMemory.location = "home";
@@ -1094,7 +1100,9 @@ function addMessage(role, text, options = {}) {
     options = { ...options, audioId: "inspection_pickup_workplace_request" };
     text = audioIndex.get(options.audioId).text;
   }
-  if (role === 'customer' && isVehicleInspectionScenario()) ({text,options}=inspectionRepeatedQuestionReply(text,options));
+  if (role === 'customer' && isVehicleInspectionScenario() && !options.answerTarget) {
+    ({text, options} = inspectionRepeatedQuestionReply(text, options));
+  }
   const previousMessage = state.transcript[state.transcript.length - 1];
   const delay = role === "customer"
     && previousMessage?.role === "staff"
@@ -1111,8 +1119,8 @@ function addMessage(role, text, options = {}) {
   setCustomerReplyPending(true);
   customerReplyTimer = window.setTimeout(() => {
     customerReplyTimer = null;
-    commitMessage(role, text, options);
     setCustomerReplyPending(false);
+    commitMessage(role, text, options);
   }, delay);
 }
 
@@ -1600,6 +1608,11 @@ function inspectionLastQuestionClause(text) {
   // 疑問符・読点が省かれた音声認識でも、質問の話題が続けば最後を選ぶ。
   // 採点・候補日時の記録には、この切り出しではなく元の発話全体を使用する。
   const lastTopicClause = (clause) => {
+    if (/^お願い(?:でき(?:ます|ません)|してもよろしい)(?:でしょう)?か[？?]*$/.test(clause)) {
+      const prefix = source.slice(0, source.lastIndexOf(clause));
+      const visit = prefix.match(/((?:ご?来店|お越し)(?:の(?:方|ほう))?[、,\s]*)$/);
+      if (visit) return visit[1] + clause;
+    }
     if (/^お電話.{0,12}(?:よろし|大丈夫)/.test(clause)) {
       const prefix = source.slice(0, source.lastIndexOf(clause));
       const callContext = prefix.match(/((?:今|現在|ただいま|少しお時間|少々お時間)[、,\s]*)$/);
@@ -1956,16 +1969,16 @@ function asksInspectionCallTimingPermission(text) {
 
 function serviceVisitGuidance(normalized) {
   const sentences = normalized.split(/[。！？!?]/);
-  const fifteenMinutesEarly = /(?<![\d一二三四五六七八九十百千])(?:15|十五)分(?:ほど|[くぐ]らい|程度)?(?:前|早(?:く|め))/.source;
+  const fifteenMinutes = /(?<![\d一二三四五六七八九十百千])(?:15|十五)分(?:ほど|[くぐ]らい|程度)?/.source;
+  const fifteenMinutesEarly = `${fifteenMinutes}(?:前|早(?:く|め))`;
   const arrival = /(?:ご?来店|お越し|ご?入庫|来て)/.source;
   const arrivalTimePrefix = `${fifteenMinutesEarly}(?:までに|を目安に|には?|の|で)?`;
-  // 早めの来店時刻と依頼の間に、音声認識が句点や短い言いよどみを挟むことがある。
-  const joinedArrival = normalized.replace(
-    new RegExp(`(${arrivalTimePrefix})(?:[。．、,]+(?:ええ|えー|あの)?|(?:ええ|えー|あの))[。．、,]*(?=${arrival})`, "g"),
-    "$1"
-  );
+  // 音声認識で分かれた「15分程度。ええ。前に」と来店の依頼をつなぐ。
+  const joinedArrival = normalized
+    .replace(new RegExp(`(${fifteenMinutes})[。．、,]+(?:(?:ええ|えー|あの)[。．、,]*)?(?=前(?:に|までに)お?早めに${arrival})`, "g"), "$1")
+    .replace(new RegExp(`(${arrivalTimePrefix})(?:[。．、,]+(?:ええ|えー|あの)?|(?:ええ|えー|あの))[。．、,]*(?=${arrival})`, "g"), "$1");
   const arrivalRequest = new RegExp(
-    `${arrivalTimePrefix}[、,]?(?:(?:当店|店舗|お店|受付)(?:に|へ))?${arrival}(?:を)?(?:ください|下さい|いただ|頂|もら|お願い)`
+    `${arrivalTimePrefix}[、,]?(?:お?早めに)?(?:(?:当店|店舗|お店|受付)(?:に|へ))?${arrival}(?:の(?:方|ほう))?(?:を|は)?(?:ええ|えー|あの)?(?:ください|下さい|いただ|頂|もら|お願い)`
     + `|${arrival}(?:は|時間は)[^、,]{0,20}?${fifteenMinutesEarly}(?:で|に)?(?:お願い|です|になります)`
   );
   const bringRequest = /(?:(?:お持ち|おもち)(?:いただ|頂|くださ|下さい)|持って(?:きて|来て|お越し)(?:いただ|頂|くださ|下さい|もら|ほしい)|(?:持参|持ち込み)(?:を|して|のうえ|するよう)?(?:いただ|頂|くださ|下さい|お願い)|(?:積んで|車内に入れて)(?:おいて)?(?:いただ|頂|くださ|下さい))/;
@@ -2074,10 +2087,15 @@ function analyzeStaff(text) {
     && !hasConcreteExplanation
     && !acceptedPickup;
 
-  const askedServiceRequest = isQuestion
-    && includesAny(normalized.replace(/(?:何か|なにか)(?=[^。！？?]{0,12}(?:あれば|ありましたら|ございましたら|あった場合))/g, ""), lexicon.additionalService);
-  const askedVehicleConcern = isQuestion
-    && includesAny(normalized, lexicon.vehicleConcern);
+  const serviceQuestions = staffQuestionClauses(text).map(clause => {
+    const normalizedClause = normalizeScriptedText(clause);
+    return hasAffirmativeServiceTime(normalizedClause)
+      ? normalizeScriptedText(inspectionLastQuestionClause(clause)) : normalizedClause;
+  });
+  const askedServiceRequest = serviceQuestions.some(question => includesAny(
+    question.replace(/(?:何か|なにか)(?=[^。！？?]{0,12}(?:あれば|ありましたら|ございましたら|あった場合))/g, ""),
+    lexicon.additionalService));
+  const askedVehicleConcern = serviceQuestions.some(question => includesAny(question, lexicon.vehicleConcern));
   const askedReason = (isQuestion
     && (includesAny(normalized, lexicon.reasonQuestion) || normalized.includes("難しい")))
     || acknowledgesPickupCircumstances(normalized);
@@ -2845,7 +2863,7 @@ function asksInspectionWaitingMethodConfirmation(text) {
 function asksInspectionLoanerNeed(text) {
   const normalized = normalizeScriptedText(text);
   const hasLoanerContext = /(?:代車|代わりのお車|代わりの車|代替車)/.test(normalized);
-  const asksNeedOrUse = /(?:必要|使い|お使い|利用|乗って|お?乗りいただいて.{0,12}(?:お?帰り|帰って|外出)|用意|準備|手配|外出|お出かけ|出かけ|あった方|あったほう|あれば|ある方|いかがいたしましょう|いかがでしょう|どうされます|どうします)/.test(normalized);
+  const asksNeedOrUse = /(?:必要|使い|使われ|お使い|利用|乗って|お?乗りいただいて.{0,12}(?:お?帰り|帰って|外出)|用意|準備|手配|外出|お出かけ|出かけ|あった方|あったほう|あれば|ある方|いかがいたしましょう|いかがでしょう|どうされます|どうします)/.test(normalized);
   const isChoiceQuestion = /(?:でしょうか|ますか|ですか|[?？])/.test(normalized)
     || /(?:いかがいたしましょう|どうされます|どうします)/.test(normalized);
   return hasLoanerContext && asksNeedOrUse && isChoiceQuestion;
@@ -3211,9 +3229,13 @@ function inspectionReplyFocus(text) {
   const target = inspectionLastQuestionClause(text);
   const n = normalizeScriptedText(target);
   if (!isScriptedQuestion(n) && !asksCurrentMileage(target) && !/(?:教えて|お聞かせ).*(?:ください|いただけ)/.test(n)) return null;
+  const asksBookingTime = !state.inspectionPickupActive
+    && (hasExplicitBookingContinuationConfirmation(target)
+      || hasBookingContinuationConfirmation(target) && hasExplicitBookingContinuationConfirmation(text)
+        && !/(?:来店|入庫|何時|\d{1,2}時(?!間)|日時|時刻|変更)/.test(n));
   let topic = null;
   if (asksInspectionIdentityConfirmation(target)) topic = 'identity';
-  else if (asksInspectionCallTimingPermission(target) || /いつ頃.{0,15}相談.{0,16}(?:いいですか|よろしい)/.test(n) || !state.inspectionPickupActive && hasExplicitBookingContinuationConfirmation(target)) topic = 'call_permission';
+  else if (asksInspectionCallTimingPermission(target) || /いつ頃.{0,15}相談.{0,16}(?:いいですか|よろしい)/.test(n) || asksBookingTime) topic = 'call_permission';
   else if (!state.proposedAppointment && !state.inspectionPickupActive && /(?:車検|入庫).{0,15}お任せいただけ/.test(n)) topic = 'booking_intent';
   else if (!state.proposedAppointment && state.inspectionPickupActive && /(?:引取|引き取り).{0,12}(?:ご希望日|希望日).*(?:ありますか|ございますか)/.test(n)) topic = 'weekday';
   else if (!state.proposedAppointment && !state.inspectionAppointmentCandidate
@@ -5063,6 +5085,7 @@ function handleInspectionPickupPriorityReply(text, decisionText, questionsOnly =
     if (reason) {
       rememberFutureScriptedAchievements(text, -1);
       markInspectionPickupMetric("pickup_reason_confirmed", true, text);
+      if (state.inspectionPickupPhase === "reason") state.inspectionPickupPhase = "proposal";
       state.turn += 1;
       addMessage("customer", reason.text, { audioId: reason.audioId });
       renderProgress();
@@ -7722,6 +7745,122 @@ function applyInspectionLlmSelection(text, selection, semanticCandidates = null)
   return true;
 }
 
+function isStaffQuestion(text) {
+  const normalized = normalizeScriptedText(text);
+  return isScriptedQuestion(normalized) || hasTrailingServiceInquiry(normalized)
+    || /(?:教えて|お聞かせ|お伺い)(?:ください|下さ|いただ|できます)/.test(text);
+}
+
+function staffQuestionClauses(text) {
+  return text.split(/(?<=[。！？?\n])|(?<=か)[、,\s]*(?=(?:あと|それと|それから|また)[、,\s]|(?:あと|それと|それから)(?:代車|走行距離|追加))/)
+    .map(clause => clause.trim()).filter(isStaffQuestion);
+}
+
+function inspectionCompoundReplies(text) {
+  if (state.scriptStep < 4 || hasInspectionAppointmentProposalEvidence(text)
+    || isInspectionFinalClosingThanks(text)) return [];
+  const questions = staffQuestionClauses(text);
+  if (questions.length < 2) return [];
+  const replies = new Map();
+  for (const answerTarget of questions) {
+    let topic, id;
+    if (asksCurrentMileage(answerTarget)) {
+      topic = "mileage";
+      id = inspectionHighMileage() ? inspectionMileageReply().audioId : "inspection_current_mileage_customer";
+    } else if (asksInspectionReminderContactDestination(answerTarget)) {
+      topic = "contact";
+      id = "inspection_confirmed_reminder_contact_customer";
+    } else if (asksInspectionLoanerNeed(answerTarget)) {
+      if (state.inspectionPickupActive || state.inspectionPickupOutcome === "pickup"
+        || state.pickupAudioMemory?.family || pickupAudioSettings()?.waiting === "family"
+        || asksInspectionWaitingMethodConfirmation(answerTarget)) return [];
+      topic = "loaner";
+      id = state.inspectionWaitingMethod === "store" ? "inspection_confirmed_waiting_customer"
+        : /(?:用意|準備|手配)/.test(answerTarget) && !/必要/.test(answerTarget)
+          ? "inspection_explained_loaner_retry" : "inspection_booking_invitation_accept_customer";
+    } else if (inspectionReplyFocus(answerTarget)?.topic === "work") {
+      const candidate = inspectionFocusedCandidates(answerTarget)?.[0];
+      if (!candidate) return [];
+      id = candidate.id;
+      topic = asksInspectionGlassDamage(answerTarget) ? "damage"
+        : id === "inspection_vehicle_condition_no_concerns" ? "condition" : "work";
+    }
+    const item = audioIndex.get(id);
+    if (!item || !audioPath(id)) return [];
+    if (!replies.has(topic)) replies.set(topic, {topic, answerTarget, id, text: item.text});
+  }
+  return [...replies.values()];
+}
+
+function answerInspectionCompoundQuestions(text, replies) {
+  const transcript = state.transcript;
+  const spoken = [];
+  rememberFutureScriptedAchievements(text, -1);
+  state.turn += 1;
+  const send = (index) => {
+    const {topic, answerTarget, id, text: reply} = replies[index];
+    addMessage("customer", reply, {audioId: id, answerTarget, deferCustomerPlayback: true,
+      onReplyAccepted(message) {
+        if (message.audioId !== id || message.emergencyAudio) return;
+        if (topic === "mileage") state.inspectionMileageAsked = true;
+        if (topic === "contact") state.inspectionReminderContactAnswered = true;
+        if (topic === "loaner" && id !== "inspection_confirmed_waiting_customer") {
+          state.inspectionWaitingMethod = "loaner";
+          state.inspectionLoanerRequested = true;
+          markScriptedStepPassed(scenario.steps.find(step => step.key === "confirmed_waiting"), "お客様が代車利用を希望");
+        }
+      },
+      onCommitted(message) {
+        if (message.audioSrc) spoken.push(message);
+        if (index + 1 < replies.length) return send(index + 1);
+        if (!els.audioEnabled?.checked || !spoken.length) return startSpeechInputAfterCustomer();
+        const play = (part) => {
+          if (state.transcript !== transcript || state.ended) return;
+          if (part === spoken.length) {
+            setCustomerReplyPending(false);
+            return startSpeechInputAfterCustomer();
+          }
+          playAudio(spoken[part].audioSrc, spoken[part].text, false, () => play(part + 1));
+        };
+        setCustomerReplyPending(true);
+        play(0);
+      }
+    });
+  };
+  send(0);
+  renderProgress();
+}
+
+function inspectionAmbiguousAppointmentTimes(text) {
+  const n = normalizeScriptedText(text);
+  return hasInspectionAppointmentProposalEvidence(text)
+    && extractScheduleTimeOptions(n).length > 1
+    && staffQuestionClauses(text).length === 1
+    && !/(?:それとも|どちら|どっち|(?:時|半)(?:か|もしくは|または)|いや|失礼|訂正|ではなく|ではなし|やっぱり|改め|難し|空き|空い|埋ま|返却|お返し|お渡し|納車|終了|引取|お届け|預かり|終わ|まで)/.test(n);
+}
+
+function inspectionReferenceOnly(text) {
+  return /^(?:(?:はい|では|それでは)[、,\s]*)*(?:それ|そちら|その方|そのほう)(?:で|を)(?:お願い(?:します|できますか|してもよろしい)|よろしい|大丈夫)(?:ですか|でしょうか|ますか)?[。！？?]*$/.test(normalizeScriptedText(text));
+}
+
+function inspectionNeedsMeaningSelection(text, question, scheduleCandidate) {
+  const n = normalizeScriptedText(question);
+  const contextualReference = inspectionReferenceOnly(question)
+    && state.transcript.some(message => message.role === "customer");
+  if ((!isStaffQuestion(question) && !contextualReference) || isInspectionOperationalNoiseUtterance(text)
+    || inspectionReplyFocus(text)?.topic || inspectionWrongNameAudio(text)
+    || inspectionMultipleDateChoice(text) || isInspectionFinalClosingThanks(text)
+    || hasScriptedAppointmentRecapEvidence(text) || hasInspectionAppointmentProposalEvidence(question)
+    || inspectionAddressConfirmation(text) || inspectionNearbyStoreCandidate(text)
+    || scheduleCandidate || inspectionStoreWaitingCandidate(text)
+    || asksInspectionLoanerNeed(question) || asksInspectionWaitingMethodConfirmation(question)
+    || isInspectionPickupChoiceQuestion(text) || asksInspectionPickupArrangementConfirmation(text)
+    || state.inspectionPickupActive && (inspectionPickupReasonQuestion(question) || asksInspectionPickupLocation(question))) return false;
+  if (hasInspectionAppointmentProposalEvidence(text) && /^(?:いかが|よろしい|大丈夫)/.test(n)) return false;
+  const step = scenario.steps[state.scriptStep];
+  return !step || !scriptedStepMatches(question, step);
+}
+
 function handleInspectionLlmReply(text) {
   if (state.proposedAppointment && isInspectionAcknowledgementOnlyAfterAppointment(text)) {
     return handleScriptedStaffReply(text);
@@ -7747,11 +7886,10 @@ function handleInspectionLlmReply(text) {
     text = `${rejected.month}月${rejected.day}日 ${text}`;
   }
   const resolver = window.ROLEPLAY_INTENT_ASSIST;
-  const candidates = inspectionSemanticCandidates(text);
-  resolver?.noteCandidates?.(candidates);
+  const scheduleCandidate = inspectionSpeechAnalysisCandidates(text)[0];
   const fallback = () => {
     if (answerInspectionMultipleDateChoice(text)) return;
-    if (candidates[0]?.action === "inspection_return_confirmation" && applyInspectionSpeechAnalysis(text)) return;
+    if (scheduleCandidate?.action === "inspection_return_confirmation" && applyInspectionSpeechAnalysis(text)) return;
     const waiting = inspectionStoreWaitingCandidate(text);
     if (waiting) return applyPickupExtra(text,waiting);
     if (answerInspectionNearbyStore(text) || answerInspectionAddressConfirmation(text)) return;
@@ -7760,7 +7898,23 @@ function handleInspectionLlmReply(text) {
     if (!inspectionReplyFocus(text)?.topic && handleInspectionBookingOutcome(text)) return;
     if (!handlePickupAudioMemory(text)) return handleScriptedStaffReply(text);
   };
-  if (!resolver?.enabled() || !resolver.select) return fallback();
+  const previousReply = state.transcript.findLast(message => message.role === "customer");
+  const repeatedClarification = inspectionReferenceOnly(text)
+    && ["inspection_confirmed_waiting_retry", "inspection_proposed_appointment_retry"].includes(previousReply?.audioId);
+  if (repeatedClarification || inspectionAmbiguousAppointmentTimes(text)) {
+    state.turn += 1;
+    const item = audioIndex.get(repeatedClarification ? previousReply.audioId : "inspection_proposed_appointment_retry");
+    return addMessage("customer", item.text, {audioId: item.id, answerTarget: question});
+  }
+  const replies = inspectionCompoundReplies(text);
+  if (replies.length) {
+    resolver?.noteCandidates?.(replies);
+    return answerInspectionCompoundQuestions(text, replies);
+  }
+  if (!resolver?.enabled() || !resolver.select || !inspectionNeedsMeaningSelection(text, question, scheduleCandidate)) return fallback();
+  const candidates = inspectionSemanticCandidates(text);
+  if (!candidates.length) return fallback();
+  resolver.noteCandidates?.(candidates);
   const transcript = state.transcript;
   const activeScenario = scenario;
   const request = { text, live: true, candidates,
@@ -7957,26 +8111,36 @@ function handleReply(event) {
   state.turn += 1;
 
   const resolver = window.ROLEPLAY_INTENT_ASSIST;
-  const candidates = llmReplyCandidates(analysis);
-  if (resolver?.enabled() && resolver.select) {
+  const question = inspectionLastQuestionClause(text);
+  const needsMeaning = isStaffQuestion(question) && !isInspectionOperationalNoiseUtterance(text)
+    && analysis.decision === "continue" && !analysis.asked_service_request && !analysis.asked_vehicle_concern
+    && !hasAffirmativeServiceTime(normalizeScriptedText(question)) && !analysis.next_action_confirmed
+    && !analysis.closed_visit && !asksInspectionWaitingMethodConfirmation(question)
+    && !hasInspectionWaitingChoiceOffer(question) && !branchingWaitingCandidate();
+  const candidates = needsMeaning ? llmReplyCandidates(analysis)
+    .filter(candidate => ["additional_request", "additional_none"].includes(candidate.action)) : [];
+  if (resolver?.enabled() && resolver.select && candidates.length) {
     const transcript = state.transcript;
     const activeScenario = scenario;
-    const request = { text, live: true, candidates: ['pickup_accepted_immediately','needs_more_context'].includes(analysis.decision) ? [] : candidates,
+    const request = { text, live: true, candidates,
       context: { phase: state.currentState, additionalAnswered: state.additionalServiceAnswered,
-        timeExplained: candidates.some(c => c.action === "request_pickup") },
+        timeExplained: state.serviceTimeExplained && !state.serviceTimeNeedsReconfirmation },
       history: state.transcript.slice(0, -1).filter(m => ["staff", "customer"].includes(m.role))
         .slice(-4).map(m => ({ role: m.role, text: m.text.slice(0, 250) })) };
     setCustomerReplyPending(true);
     return Promise.resolve().then(() => resolver.select(request)).catch(() => null).then(selection => {
       if (state.transcript !== transcript || scenario !== activeScenario || state.ended || !state.started) return;
       setCustomerReplyPending(false);
-      completeBranchingReply(analysis, null, selection);
+      const supported = selection?.kind === "question" && selection.topic === "work"
+        && candidates.some(candidate => candidate.id === selection.id)
+        && selection.evidence?.trim() && text.includes(selection.evidence)
+        && selection.answerTarget?.trim() && text.includes(selection.answerTarget)
+        && normalizeScriptedText(question).replace(/[。？?]+$/, "")
+          .endsWith(normalizeScriptedText(selection.answerTarget).replace(/[。？?]+$/, ""));
+      completeBranchingReply(analysis, null, supported ? selection : null);
     });
   }
-  if (resolver?.enabled() && scenario.id === "service-12month-visit-promotion"
-    && ["INSPECTION_REQUEST_RECEIVED", "SERVICE_TIME_QUESTION", "ADDITIONAL_SERVICE_REQUEST", "ADDITIONAL_SERVICE_RECONFIRMATION"].includes(state.currentState)
-    && !analysis.asked_service_request && !analysis.asked_vehicle_concern
-    && analysis.decision !== "pickup_accepted_immediately" && analysis.decision !== "needs_more_context") {
+  if (resolver?.enabled() && !resolver.select && resolver.resolve && candidates.length) {
     const transcript = state.transcript;
     const activeScenario = scenario;
     setCustomerReplyPending(true);
@@ -9017,7 +9181,7 @@ els.conversation.addEventListener("click", (event) => {
     return;
   }
   const button = event.target.closest("[data-audio-index]");
-  if (!button) return;
+  if (!button || state.customerReplyPending) return;
   const message = state.transcript[Number(button.dataset.audioIndex)];
   if (message?.role === "customer") {
     const shouldRestartMic = message.role === "customer" && state.started && !state.ended;

@@ -12,7 +12,7 @@ for(const id of ['vehicle-inspection-phone-followup','vehicle-inspection-pickup-
   await s.say('田中様でしょうか？');
   const expected=introduced?'inspection_identity_missing_after_introduction':'inspection_confirmed_identity_retry';
   assert.equal(s.run('state.transcript.at(-1).audioId'),expected);
-  assert.equal(calls,mode==='off'?0:1);
+  assert.equal(calls,0,'設定と異なる名前はルールで確認する');
   assert.equal(s.run('state.scriptStep'),0);
   assert.equal(s.run('state.analyses.some(a=>a.stepKey==="confirmed_identity"&&a.passed)'),false);
   assert.ok(fs.existsSync(new URL('../'+s.run(`audioPath('${expected}')`),import.meta.url)));

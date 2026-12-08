@@ -11,7 +11,7 @@ for(const distance of ['30000','over60000','120000'])for(const mode of ['llm','o
  assert.equal(s.run('state.transcript.at(-1).audioId'),'inspection_pickup_request_customer',`${distance}/${mode}/${question}`);
  assert.equal(s.run('state.inspectionPickupPhase'),'reason');
  assert.equal(s.run('state.proposedAppointment'),null);
- assert.equal(calls,mode==='off'?0:1);
+ assert.equal(calls,0,'店内待機と引取の明示的な二択は既存ルールで返す');
  const step=s.run('state.scriptStep');
  await s.say(question);
  assert.equal(s.run('state.transcript.at(-1).audioId'),'inspection_pickup_still_requested','Confirm an existing request instead of repeating the initial request');

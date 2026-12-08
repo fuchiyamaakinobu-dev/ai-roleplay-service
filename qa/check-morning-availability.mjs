@@ -74,6 +74,10 @@ vm.runInContext(`
   ${source.slice(serviceTimeHelperStart, serviceTimeHelperEnd)}
   ${source.slice(recognitionNormalizeStart, recognitionNormalizeEnd)}
   ${source.slice(start, analysisEnd)}
+  ${source.slice(source.indexOf("function inspectionLastQuestionClause("), source.indexOf("function isInspectionOperationalNoiseUtterance("))}
+  ${source.slice(source.indexOf("function inspectionGlassDamageQuestions("), source.indexOf("function inspectionReplyFocus("))}
+  ${source.slice(source.indexOf("function isScriptedQuestion("), source.indexOf("function inspectionPartialPhaseResponse("))}
+  ${source.slice(source.indexOf("function isStaffQuestion("), source.indexOf("function inspectionCompoundReplies("))}
   ${source.slice(timeSelectionStart, timeSelectionEnd)}
   ${source.slice(followUpStart, followUpEnd)}
   this.isMorningTimeBandOffer = isMorningTimeBandOffer;

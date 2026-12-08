@@ -252,7 +252,7 @@
           trace.reason = message.emergencyAudio.reason === 'answer_target_unresolved' ? '最後の質問への回答を選定できず記録' : '適切な登録音声がないため不足を記録';
           message.responseReason = trace.reason;
         }
-        message.decision = {answerTarget:trace.answerTarget || '',
+        message.decision = {answerTarget:message.decision?.answerTarget || trace.answerTarget || '',
           candidates:(trace.candidates || []).slice(0,16).map(c=>({id:c.id || '',text:c.text || ''})),
           selectedId:trace.selectedId || '', adoptedId:message.audioId || '',
           meaning:trace.meaning || '', evidence:trace.evidence || '', conditions:trace.conditions || [],

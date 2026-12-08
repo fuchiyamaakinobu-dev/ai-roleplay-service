@@ -41,6 +41,10 @@ vm.runInContext(`
   ${source.slice(unchangedStart, unchangedEnd)}
   ${source.slice(recognitionNormalizeStart, recognitionNormalizeEnd)}
   ${source.slice(analysisStart, analysisEnd)}
+  ${source.slice(source.indexOf("function inspectionLastQuestionClause("), source.indexOf("function isInspectionOperationalNoiseUtterance("))}
+  ${source.slice(source.indexOf("function inspectionGlassDamageQuestions("), source.indexOf("function inspectionReplyFocus("))}
+  ${source.slice(source.indexOf("function isScriptedQuestion("), source.indexOf("function inspectionPartialPhaseResponse("))}
+  ${source.slice(source.indexOf("function isStaffQuestion("), source.indexOf("function inspectionCompoundReplies("))}
   this.analyzeStaff = analyzeStaff;
   this.extractScheduleTimeOptions = extractScheduleTimeOptions;
   this.hasScheduleDateExpression = hasScheduleDateExpression;

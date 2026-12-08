@@ -15,8 +15,11 @@ for(const mode of ['llm','off','failure','rule'])for(const [text,topic,id] of ca
  assert.equal(s.run('state.transcript.at(-1).audioId'),id,mode+'/'+topic);
  assert.equal(s.run('state.proposedAppointment.day'),'30');assert.equal(s.run('state.proposedAppointment.hour'),'10');
  assert.equal(s.run('state.inspectionPickupOutcome'),'pickup');assert.equal(s.run('state.inspectionPickupActive'),true);
- assert.equal(calls,mode==='off'?0:1);
- if(mode==='llm')assert.equal(validateSelection({kind:'question',topic:'appointment',evidence:text,id},requests.at(-1)).id,'rule');
+ assert.equal(calls,0,'返却・代車・手続きの明確な確認はルールで処理する');
+ if(mode==='llm'){
+  const request={text,candidates:s.run(`inspectionSpeechAnalysisCandidates(${JSON.stringify(text)})`)};
+  assert.equal(validateSelection({kind:'question',topic:'appointment',evidence:text,id},request).id,'rule');
+ }
 }
 const s=session('vehicle-inspection-pickup-delivery',async()=>null);
 for(const text of ['9月30日10時にご入庫いただけますか？','翌日16時に返却しますが、走行距離は何キロですか？','代車をご用意しますが、お車に気になるところはありませんか？','翌日、ご自宅と店舗のどちらに納車しましょうか？'])assert.equal(s.run(`inspectionSpeechAnalysisCandidates(${JSON.stringify(text)}).length`),0,text);
