@@ -5,7 +5,7 @@ const audioIndex = new Map(audioDb.items.map((item) => [item.id, item]));
 let inspectionAcknowledgementSelection = null;
 let inspectionSemanticContext = null;
 let inspectionDecisionBefore = null;
-const ROLEPLAY_RELEASE = '20261211-1';
+const ROLEPLAY_RELEASE = '20261211-2';
 
 let speechRecognition = null;
 let speechListening = false;
@@ -1146,7 +1146,7 @@ function renderConversation() {
       const audioButton = message.role === "customer"
         ? `<button class="play-audio" type="button" data-audio-index="${index}" aria-label="お客様音声を再生">再生</button>`
         : "";
-      const issueButton = message.role === "customer"
+      const issueButton = state.ended && message.role === "customer"
         ? `<button class="report-audio" type="button" data-report-audio-index="${index}" aria-label="矛盾または不足音声として記録">矛盾・音声不足を記録</button>`
         : "";
       const messageText = message.role === "staff"
@@ -8183,6 +8183,7 @@ function finishRoleplay(options = {}) {
   cancelPendingCustomerReply();
   const result = scoreRoleplay();
   renderResults(result);
+  renderConversation();
   renderProgress();
   if (!state.resultSaved && isValidEmployeeCode(state.employeeCode)) {
     state.resultSaved = true;
@@ -9158,7 +9159,7 @@ els.conversation.addEventListener("click", (event) => {
   const reportButton = event.target.closest("[data-report-audio-index]");
   if (reportButton) {
     const message = state.transcript[Number(reportButton.dataset.reportAudioIndex)];
-    if (!message) return;
+    if (!state.ended || message?.role !== "customer") return;
     const issues = JSON.parse(localStorage.getItem("roleplayAudioIssues") || "[]");
     const key = `${message.audioId}|${message.text}`;
     if (!issues.some((item) => item.key === key && item.status !== "resolved")) {

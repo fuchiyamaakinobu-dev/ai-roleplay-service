@@ -158,14 +158,26 @@ const transcript=['analyzed','llm','adjusted','rule'].map((responseSource,index)
 }));
 const start=appSource.indexOf('function renderConversation()');
 const end=appSource.indexOf('function stopCustomerPlayback()',start);
-vm.runInNewContext(appSource.slice(start,end)+'\nrenderConversation();',{
-  els:{conversation},state:{transcript},isVehicleInspectionScenario:()=>false,escapeHtml:text=>text
+const finishStart=appSource.indexOf('function finishRoleplay(');
+const finishEnd=appSource.indexOf('function scoreRoleplay()',finishStart);
+const preview=vm.createContext({
+  els:{conversation},state:{started:true,ended:false,transcript},
+  isVehicleInspectionScenario:()=>false,escapeHtml:text=>text,
+  stopSpeechInput(){},stopCustomerPlayback(){},cancelPendingCustomerReply(){},
+  scoreRoleplay:()=>({}),renderResults(){},renderProgress(){},isValidEmployeeCode:()=>false
 });
+vm.runInContext(appSource.slice(start,end)+appSource.slice(finishStart,finishEnd)+'\nrenderConversation();',preview);
 assert.doesNotMatch(conversation.innerHTML,/response-source|LLM|既存ルール|判定理由/);
 assert.match(conversation.innerHTML,/スタッフ/);
 assert.match(conversation.innerHTML,/AIお客様/);
 assert.match(conversation.innerHTML,/data-audio-index/);
-assert.match(conversation.innerHTML,/data-report-audio-index/);
+assert.doesNotMatch(conversation.innerHTML,/data-report-audio-index|矛盾・音声不足を記録/);
 for(const message of transcript)assert.ok(conversation.innerHTML.includes(message.text));
 assert.equal(conversation.scrollTop,150);
-console.log('会話欄: 発話と音声操作を表示、判定ラベルを除去 OK');
+vm.runInContext('finishRoleplay();',preview);
+assert.equal(preview.state.ended,true);
+assert.equal((conversation.innerHTML.match(/data-report-audio-index=/g)||[]).length,3);
+assert.equal((conversation.innerHTML.match(/data-audio-index=/g)||[]).length,3);
+vm.runInContext('state.ended=false;renderConversation();',preview);
+assert.doesNotMatch(conversation.innerHTML,/data-report-audio-index/);
+console.log('会話欄: 判定ラベル非表示・練習中は再生・採点後は報告可能 OK');
