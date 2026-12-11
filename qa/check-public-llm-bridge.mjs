@@ -21,33 +21,41 @@ const remaining=nodes.find(n=>n.textContent?.includes('本日のLLM残り'));
 assert.match(remaining.textContent,/50／50回/);
 const staff={role:'staff',text:'何キロ'};window.ROLEPLAY_INTENT_ASSIST.traceMessage(staff);
 const selection=await window.ROLEPLAY_INTENT_ASSIST.select({text:'何キロ',candidates:[{id:'distance',text:'3万キロ'},{id:'other',text:'オイル交換もお願いします。'}]});
-const liveView=nodes.find(n=>n.tag==='pre' && n.textContent?.includes('現在の返答判定'));
-assert.ok(liveView);
+const details=nodes.find(n=>n.id==='decisionTextDetails');
+const traceView=details.children.find(n=>n.tag==='pre');
 const displayToggle=nodes.find(n=>n.id==='decisionDisplayToggle');
-const flow=nodes.find(n=>n.id==='decisionFlowView');
-const flatten=n=>typeof n==='string'?n:[n.textContent||'',...(n.children||[]).map(flatten)].join(' ');
-assert.equal(flow.hidden,true);
+assert.equal(nodes.some(n=>n.id==='decisionFlowView' || n.id==='decisionHistoryView' || n.className?.includes('decision-flow')),false);
 assert.equal(displayToggle.checked,false);
-assert.equal(liveView.hidden,true);
+assert.equal(details.hidden,true);
 displayToggle.checked=false;displayToggle.events.change();
-assert.equal(liveView.hidden,true);
+assert.equal(details.hidden,true);
 assert.equal(saved.get('roleplayDecisionDisplay'),'off');
 assert.equal(window.ROLEPLAY_INTENT_ASSIST.enabled(),true);
 displayToggle.checked=true;displayToggle.events.change();
-assert.equal(liveView.hidden,false);
+assert.equal(details.hidden,false);
+assert.ok(!details.open,'判定スイッチを入れても詳細は折りたたんでおく');
 assert.equal(saved.get('roleplayDecisionDisplay'),'on');
-assert.equal(flow.hidden,false);
-assert.match(flatten(flow),/認識した発話.*何キロ.*返答候補.*3万キロ/);
-assert.match(liveView.textContent,/返答候補：3万キロ/);
+assert.match(traceView.textContent,/スタッフ：何キロ/);
+assert.match(traceView.textContent,/返答候補：3万キロ/);
 window.ROLEPLAY_INTENT_ASSIST.updateDecisionState({appointment:'候補・未確定：9月17日 10時0分',route:'引取 ／ 場所未確定'});
-assert.match(liveView.textContent,/候補・未確定/);
+assert.match(traceView.textContent,/候補・未確定/);
 window.ROLEPLAY_INTENT_ASSIST.updateDecisionState({appointment:'確定：9月17日 10時0分',route:'引取 ／ 自宅'});
-assert.match(liveView.textContent,/引取 ／ 自宅/);
+assert.match(traceView.textContent,/引取 ／ 自宅/);
 assert.equal(selection.kind,'question');assert.equal(selection.topic,'mileage');assert.equal(selection.answerTarget,'何キロ');assert.equal(selection.conditions.length,0);
 assert.equal(staff.responseSource,'analyzed');
-const accepted={role:'customer',text:'3万キロ',audioId:'distance'};window.ROLEPLAY_INTENT_ASSIST.traceMessage(accepted);assert.equal(accepted.responseSource,'llm');assert.match(flatten(flow),/オイル交換もお願いします。 未採用/);assert.match(flatten(flow),/採用.*実際の返答.*3万キロ/);
-assert.match(liveView.textContent,/採用した返答：3万キロ/);
-const adjusted={role:'customer',text:'別返答',audioId:'different'};window.ROLEPLAY_INTENT_ASSIST.traceMessage(adjusted);assert.equal(adjusted.responseSource,'adjusted');assert.match(flatten(flow),/LLM選択・未採用/);assert.match(flatten(flow),/別返答 採用/);
+const accepted={role:'customer',text:'3万キロ',audioId:'distance'};
+window.ROLEPLAY_INTENT_ASSIST.traceMessage(accepted);
+assert.equal(accepted.responseSource,'llm');
+assert.equal(accepted.decision.adoptedId,'distance');
+assert.equal(accepted.decision.candidates[1].id,'other');
+assert.match(traceView.textContent,/返答候補：3万キロ ／ オイル交換もお願いします。/);
+assert.match(traceView.textContent,/実際の返答：3万キロ/);
+const adjusted={role:'customer',text:'別返答',audioId:'different'};
+window.ROLEPLAY_INTENT_ASSIST.traceMessage(adjusted);
+assert.equal(adjusted.responseSource,'adjusted');
+assert.equal(adjusted.decision.selectedId,'distance');
+assert.equal(adjusted.decision.adoptedId,'different');
+assert.match(traceView.textContent,/実際の返答：別返答/);
 window.ROLEPLAY_INTENT_ASSIST.traceMessage({role:'staff',text:'次の質問'});
 const fallback={role:'customer',text:'はい',audioId:'ack'};window.ROLEPLAY_INTENT_ASSIST.traceMessage(fallback);assert.equal(fallback.responseSource,'rule');
 await new Promise(r=>setImmediate(r));
@@ -71,11 +79,9 @@ for(const [status,expected] of [['daily_limit','日次上限に到達'],['provid
 }
 toggle.checked=false;const off={role:'staff',text:'質問'};window.ROLEPLAY_INTENT_ASSIST.traceMessage(off);assert.equal(off.responseReason,'LLMがOFF');
 window.ROLEPLAY_INTENT_ASSIST.traceMessage({role:'customer',text:'はい。',audioId:'inspection_thanked_customer_retry',emergencyAudio:{intendedText:'午前中でお願いします。',reason:'missing_registered_audio'}});
-assert.match(liveView.textContent,/本来の返答：午前中でお願いします。/);
-assert.match(liveView.textContent,/採用した返答：はい。/);
-assert.match(liveView.textContent,/非常用の返答で代替/);
-assert.match(flatten(flow),/非常代替/);
-assert.match(flatten(flow),/本来の返答：午前中でお願いします。/);
+assert.match(traceView.textContent,/本来の返答：午前中でお願いします。/);
+assert.match(traceView.textContent,/実際の返答：はい。/);
+assert.match(traceView.textContent,/非常用の返答で代替/);
 toggle.checked=true;
 simulated={llm:{status:'ok',judgement:{id:'rule',kind:'question',topic:'mileage',evidence:'数字',answerTarget:'数字を教えてください',conditions:[]}}};
 window.ROLEPLAY_INTENT_ASSIST.traceMessage({role:'staff',text:'数字を教えてください'});
@@ -88,13 +94,15 @@ console.log('公開画面: 履歴保存維持・リンク維持・公開API接�
 saved.set('roleplayDecisionDisplay','off');
 vm.runInContext(fs.readFileSync(new URL('../lab/roleplay-bridge.js',import.meta.url),'utf8'),c);
 assert.equal(nodes.filter(n=>n.id==='decisionDisplayToggle').at(-1).checked,false);
-assert.equal(nodes.filter(n=>n.id==='decisionLiveView').at(-1).hidden,true);
+assert.equal(nodes.filter(n=>n.id==='decisionTextDetails').at(-1).hidden,true);
 console.log('判定表示: ON/OFF・保存・再読込復元・LLM設定独立 OK');
 
 saved.set('roleplayDecisionDisplay','on');
 vm.runInContext(fs.readFileSync(new URL('../lab/roleplay-bridge.js',import.meta.url),'utf8'),c);
 assert.equal(nodes.filter(n=>n.id==='decisionDisplayToggle').at(-1).checked,true);
-assert.equal(nodes.filter(n=>n.id==='decisionLiveView').at(-1).hidden,false);
+const archivedDetails=nodes.filter(n=>n.id==='decisionTextDetails').at(-1);
+const archive=archivedDetails.children.find(n=>n.tag==='pre');
+assert.equal(archivedDetails.hidden,false);
 const audit=window.ROLEPLAY_INTENT_ASSIST;
 audit.resetDecision();
 for(let i=0;i<25;i++){
@@ -105,16 +113,20 @@ for(let i=0;i<25;i++){
  assert.equal(message.decision.candidates.length,3);
  audit.updateDecisionState({appointment:'予約'+i,route:'場所'+i});
 }
-const archive=nodes.filter(n=>n.id==='decisionHistoryView').at(-1);
-assert.equal(archive.children.length,24);
-assert.match(flatten(archive),/履歴確認0/);
-assert.match(flatten(archive),/未採用回答0 未採用/);
-assert.match(flatten(archive),/予約0/);
-assert.doesNotMatch(flatten(archive.children[0]),/予約24/);
+assert.equal(archive.textContent.split('\n\n').length,25);
+const firstRecord=archive.textContent.split('\n\n').at(-1);
+assert.match(firstRecord,/履歴確認0/);
+assert.match(firstRecord,/未採用回答0/);
+assert.match(firstRecord,/予約0/);
+assert.doesNotMatch(firstRecord,/予約24/);
 const currentToggle=nodes.filter(n=>n.id==='decisionDisplayToggle').at(-1);
-currentToggle.checked=false;currentToggle.events.change();assert.equal(archive.hidden,true);
-currentToggle.checked=true;currentToggle.events.change();assert.equal(archive.children.length,24);
-audit.resetDecision();assert.equal(archive.children.length,0);
+currentToggle.checked=false;currentToggle.events.change();assert.equal(archivedDetails.hidden,true);
+audit.traceMessage({role:'staff',text:'詳細を閉じている間の発話'});
+currentToggle.checked=true;currentToggle.events.change();
+assert.equal(archive.textContent.split('\n\n').length,26);
+assert.match(archive.textContent,/詳細を閉じている間の発話/);
+audit.resetDecision();
+assert.doesNotMatch(archive.textContent,/履歴確認/);
 console.log('全発話履歴: 25発話・未採用保持・候補上書き防止・当時状態・表示切替・リセット OK');
 
 let selectionRequests=0;
@@ -135,3 +147,25 @@ await audit.select({text:'再開',candidates:[]});
 assert.equal(selectionRequests,requestsBefore+1,'待機期限後は再試行できる');
 assert.match(resumed.responseReason,/選択候補なし/);
 console.log('Groq利用制限: 指定待機時間中の再送抑止・ルール復帰 OK');
+
+const appSource=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
+const conversation={innerHTML:'',scrollHeight:150};
+const transcript=['analyzed','llm','adjusted','rule'].map((responseSource,index)=>({
+  role:index===0?'staff':'customer',
+  text:'練習の発話'+index,
+  responseSource,
+  responseReason:'表示されない判定理由'
+}));
+const start=appSource.indexOf('function renderConversation()');
+const end=appSource.indexOf('function stopCustomerPlayback()',start);
+vm.runInNewContext(appSource.slice(start,end)+'\nrenderConversation();',{
+  els:{conversation},state:{transcript},isVehicleInspectionScenario:()=>false,escapeHtml:text=>text
+});
+assert.doesNotMatch(conversation.innerHTML,/response-source|LLM|既存ルール|判定理由/);
+assert.match(conversation.innerHTML,/スタッフ/);
+assert.match(conversation.innerHTML,/AIお客様/);
+assert.match(conversation.innerHTML,/data-audio-index/);
+assert.match(conversation.innerHTML,/data-report-audio-index/);
+for(const message of transcript)assert.ok(conversation.innerHTML.includes(message.text));
+assert.equal(conversation.scrollTop,150);
+console.log('会話欄: 発話と音声操作を表示、判定ラベルを除去 OK');
