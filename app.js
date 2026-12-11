@@ -5,7 +5,7 @@ const audioIndex = new Map(audioDb.items.map((item) => [item.id, item]));
 let inspectionAcknowledgementSelection = null;
 let inspectionSemanticContext = null;
 let inspectionDecisionBefore = null;
-const ROLEPLAY_RELEASE = '20261208-2';
+const ROLEPLAY_RELEASE = '20261211-1';
 
 let speechRecognition = null;
 let speechListening = false;
@@ -1142,9 +1142,6 @@ function renderConversation() {
     .filter(({ message }) => !message.hiddenFromConversation)
     .map(({ message, index }) => {
       const roleClass = message.role === "customer" ? "customer" : message.role === "staff" ? "staff" : "system";
-      const sourceLabels = {llm:'LLM選択を採用',adjusted:'LLM選択後にアプリが変更',rule:'既存ルール',analyzed:'LLM分析済み'};
-      const source = Object.hasOwn(sourceLabels,message.responseSource) ? message.responseSource : '';
-      const sourceBadge = source ? '<span class="response-source source-'+source+'">'+sourceLabels[source]+(message.responseReason?'：'+escapeHtml(message.responseReason):'')+'</span>' : '';
       const speaker = message.role === "customer" ? "AIお客様" : message.role === "staff" ? "スタッフ" : "判定メモ";
       const audioButton = message.role === "customer"
         ? `<button class="play-audio" type="button" data-audio-index="${index}" aria-label="お客様音声を再生">再生</button>`
@@ -1159,7 +1156,7 @@ function renderConversation() {
       return `
         <div class="message ${roleClass}">
           <div class="message-top">
-            <span class="speaker">${speaker}</span>${sourceBadge}
+            <span class="speaker">${speaker}</span>
             <span class="message-tools">${audioButton}${issueButton}</span>
           </div>
           <span>${messageText}</span>
