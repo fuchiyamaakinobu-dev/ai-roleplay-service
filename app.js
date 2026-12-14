@@ -5,7 +5,7 @@ const audioIndex = new Map(audioDb.items.map((item) => [item.id, item]));
 let inspectionAcknowledgementSelection = null;
 let inspectionSemanticContext = null;
 let inspectionDecisionBefore = null;
-const ROLEPLAY_RELEASE = '20261211-2';
+const ROLEPLAY_RELEASE = '20261214-1';
 
 let speechRecognition = null;
 let speechListening = false;
@@ -1839,7 +1839,7 @@ function normalizeKanjiScheduleHours(text) {
   };
   const pattern = Object.keys(kanjiHours).join("|");
   return String(text || "").replace(
-    new RegExp(`(${pattern})時(?!間|点)`, "g"),
+    new RegExp(`(${pattern})時(?!間|点|的|停止|休止)`, "g"),
     (match, hour) => `${kanjiHours[hour]}時`
   );
 }
@@ -3051,6 +3051,10 @@ function hasDirectInspectionBookingInvitation(text) {
     || /(?:ご)?予約.{0,12}いかが/.test(normalized);
 }
 
+function declaresInspectionBookingAvailability(text) {
+  return /予約(?:を|が)?(?:いただけます|できます|可能です|お取りできます)[。.!！]*$/.test(text);
+}
+
 function hasInspectionAppointmentProposalEvidence(text) {
   const normalized = normalizeScriptedText(text);
   const hasConcreteDateOrTime = inspectionAppointmentDateCandidates(normalized).length > 0
@@ -3065,7 +3069,8 @@ function hasInspectionAppointmentProposalEvidence(text) {
       hasProposalContext && isScriptedQuestion(normalized)
       || hasCompleteDateTime && hasProposalContext
       || hasCompleteDateTime && declaresServiceAvailability
-      || /\d{1,2}時/.test(normalized) && declaresServiceAvailability
+      || /\d{1,2}時(?!間)/.test(normalized)
+        && (declaresServiceAvailability || declaresInspectionBookingAvailability(normalized))
     );
 }
 
@@ -3095,8 +3100,9 @@ function isInspectionDeadlineDateCandidate(normalized, date) {
   const misheardDeadline = /^[、,。.]*(?:に|が|で)?車検回り指(?:です|なんです)/.test(followingText)
     || (/車検の(?:件|ご?案内)[^。！？!?]{0,8}$/.test(precedingText)
       && /^(?:に|が|で)?木曜日を?迎/.test(followingText));
+  const approachingDeadline = /^[、,。.]*(?:と|に|が|で)?車検の[えあー、,]*日(?:にち)?が近づ/.test(followingText);
   return hasDeadlineLabel || hasVehicleDeadlineWording
-    || misheardDeadline
+    || misheardDeadline || approachingDeadline
     || /^[、,。.]*(?:に|が|で)?(?:車検)?(?:満了|有効期限)/.test(followingText);
 }
 
@@ -3104,10 +3110,12 @@ function inspectionAdmissionScheduleText(text) {
   const normalized = normalizeScriptedText(text);
   // 翌日と明示されず、返却の日付を直接伝えた場合も、入庫日には含めない。
   const datedReturn = /(?:(?:\d{1,2}月)?\d{1,2}日(?:の)?|(?:その日|当日)(?:の|は|に)?。?)(?:午前中?|午後|朝|夕方|夜)?(?:\d{1,2}時(?:半|\d{1,2}分)?)?(?:頃|ごろ|ぐらい|くらい)?(?:までに|に|は|が|で)?[、,]?(?:お?車(?:を|の)?)?(?:お?引き渡し|お渡し|お返し|返却|お届け)/g;
+  const returnBeforeTime = /(?:お?引き渡し|お渡し|お返し|返却|納車|お届け)(?:日時|時刻|日)?(?:は|が)(?:[月火水木金土日]曜日の)?(?:(?:\d{1,2}月)?\d{1,2}日(?:の)?)?(?:午前|午後|朝|夕方|夜)?\d{1,2}時(?:半|\d{1,2}分)?/g;
   return normalized
     .replace(/(\d{1,2}月\d{1,2}日)事項(?=(?:から)?(?:作業|車検|入庫).{0,8}(?:可能|できます|できる|開始))/g, "$1以降")
     .replace(/(?:翌日|作業後|返却(?:日時|日)?は|納車(?:日時|日)?は)[^。！？!?]*(?:お引き渡し|引き渡し|お渡し|お返し|返却|納車|お届け)[^。！？!?]*/g, "")
-    .replace(datedReturn, "");
+    .replace(datedReturn, "")
+    .replace(returnBeforeTime, "");
 }
 
 function inspectionAppointmentDateCandidates(text) {
@@ -5385,10 +5393,8 @@ function handleInspectionPickupPreparation(text, decisionText) {
 
 function shouldAnswerInspectionBookingIntent(text) {
   if (!isVehicleInspectionScenario() || state.ended || state.proposedAppointment
-    || state.inspectionAppointmentCandidate || state.inspectionPickupActive) return false;
+    || state.inspectionAppointmentCandidate || state.inspectionPickupActive || state.inspectionBookingCancelled) return false;
   const customers = state.transcript.filter(m => m.role === "customer");
-  if (!customers.some(m => m.audioId === "inspection_explained_inspection_notice_customer"
-    || m.text === "案内のはがきが来ていましたよ。")) return false;
   if (customers.some(m => m.audioId === "inspection_asked_availability_customer"
     || /いつできますか|何時が空いて|何日の予定/.test(m.text))) return false;
   if (state.transcript.some(m => m.role === "staff"
@@ -5397,6 +5403,10 @@ function shouldAnswerInspectionBookingIntent(text) {
   if (inspectionAppointmentDateCandidates(text).length || /\d{1,2}時|何日|何時|日程|いつ/.test(q)) return false;
   if (hasInspectionAppointmentProposalEvidence(text) || hasScriptedAppointmentRecapEvidence(text)
     || /(?:代車|荷物|連絡先|電話番号|キャンセル|取り消|入庫できない)/.test(q)) return false;
+  if (/車検.{0,20}お願いした(?:い|かった).{0,15}いかが(?:です|でしょう)か[？?。]*$/.test(normalizeScriptedText(text))
+    && /^(?:お願いした(?:い|かった).{0,12})?いかが(?:です|でしょう)か[？?。]*$/.test(q)) return true;
+  if (!customers.some(m => m.audioId === "inspection_explained_inspection_notice_customer"
+    || m.text === "案内のはがきが来ていましたよ。")) return false;
   const asksConsent = isScriptedQuestion(q) || /(?:いただけないか|お願いできないか)/.test(q);
   return asksConsent && (
     /入庫.{0,16}(?:いただけ|いただくこと|お願いでき|お願いして|されます|お考え)/.test(q)
@@ -7428,10 +7438,13 @@ function inspectionSpeechAnalysisCandidates(text) {
   if (/(?:どちら|どっち|それとも|何時|何日|いつ|どこ)/.test(q)) return [];
   let action, id;
   // Only a final return confirmation, never a new admission proposal or location question.
-  const returnQuestion = /^(?:いかがですか|いかがでしょうか|よろしいですか|よろしいでしょうか)[？?。]*$/.test(q)
-    ? n.split(/[。！？!?]/).filter(Boolean).at(-1) || q : q;
+  const bareConfirmation = /^(?:いかが|よろしい|よろしかった)(?:です|でしょう)か[？?。]*$/;
+  const sentences = n.split(/[。！？!?]/).filter(Boolean);
+  const returnQuestion = bareConfirmation.test(q)
+    ? sentences.at(bareConfirmation.test(sentences.at(-1)) ? -2 : -1) || q : q;
   if (/(?:引き渡し|お渡し|お返し|返却|納車|お届け|お受け取り)/.test(returnQuestion)
-    && /(?:翌日|その日|当日|作業後|終わ|完了|返却|納車)/.test(n)
+    && (/(?:翌日|その日|当日|作業後|終わ|完了|返却|納車)/.test(n)
+      || /\d{1,2}(?:日|時)/.test(returnQuestion))
     && /(?:時|日|作業後|終わ)/.test(n)
     && (!inspectionAppointmentDateCandidates(text).length || /お受け取り/.test(returnQuestion))) {
     action = 'inspection_return_confirmation';
@@ -7832,6 +7845,8 @@ function inspectionAmbiguousAppointmentTimes(text) {
   const n = normalizeScriptedText(text);
   return hasInspectionAppointmentProposalEvidence(text)
     && extractScheduleTimeOptions(n).length > 1
+    && !(state.scriptedPartialReplies.inspectionPickupDate
+      && inspectionRepeatedAppointmentTimeAnswer(inspectionAdmissionTimeText(text)))
     && staffQuestionClauses(text).length === 1
     && !/(?:それとも|どちら|どっち|(?:時|半)(?:か|もしくは|または)|いや|失礼|訂正|ではなく|ではなし|やっぱり|改め|難し|空き|空い|埋ま|返却|お返し|お渡し|納車|終了|引取|お届け|預かり|終わ|まで)/.test(n);
 }
@@ -7942,12 +7957,30 @@ function handleInspectionLlmReply(text) {
 
 // 入庫時刻の回答と終了・返却時刻、予約できない時刻を分離する。
 function inspectionAdmissionTimeText(text) {
-  return inspectionAdmissionScheduleText(text).split(/[。！？!?、,]/).filter(clause => {
+  const timeText = normalizeKanjiScheduleHours(inspectionAdmissionScheduleText(text));
+  return timeText.split(/[。！？!?、,]/).filter(clause => {
     if (!/\d{1,2}時(?!間)/.test(clause)) return true;
     if (/(?:終了|返却|お返し|納車|届け|完了|未定)/.test(clause)) return false;
     return /しか(?:空いて|空きが|予約でき)/.test(clause)
       || !/(?:空いていません|空いておりません|埋ま|いっぱい|満席|できません|難しい|無理)/.test(clause);
   }).join('。');
+}
+
+// 同じ時刻の繰り返しと「13時、一時ですね」のような言い直しをまとめる。
+function inspectionRepeatedAppointmentTimeAnswer(text) {
+  if (/(?:または|もしくは|それとも|どちら|どっち|時(?:半)?か|ではなく|訂正|変更|やっぱり|じゃなく)/.test(text)) return null;
+  const clock = /(午前|午後)?(\d{1,2})時(?!間|点)(?:半|\d{1,2}分)?/g;
+  const times = [...text.matchAll(clock)];
+  if (times.length < 2) return null;
+  const first = times[0];
+  const hour = Number(first[2]);
+  const sameTime = (match) => match[0] === first[0]
+    || (hour >= 13 && hour <= 23 && !first[1] && !match[1]
+      && Number(match[2]) === hour - 12
+      && first[0].slice(first[2].length) === match[0].slice(match[2].length)
+      && text.slice(match.index + match[0].length).startsWith("ですね"));
+  if (!times.every(sameTime)) return null;
+  return text.replace(clock, (match, period, digits, index) => index === first.index ? match : "");
 }
 
 // 両車検で同じ日付・時刻の保持を使用し、引取の場所確認には割り込まない。
@@ -7986,12 +8019,14 @@ function answerInspectionPartialAppointment(text) {
   if (!isVehicleInspectionScenario() || state.proposedAppointment
     || state.inspectionBookingCancelled || state.inspectionPickupActive || state.inspectionPickupPhase) return false;
   const q = inspectionLastQuestionClause(text);
+  let admission = inspectionAdmissionTimeText(text);
+  const partial = state.scriptedPartialReplies.inspectionPickupDate;
+  const repeatedTime = partial && inspectionRepeatedAppointmentTimeAnswer(admission);
   if (asksInspectionIdentityConfirmation(q) || asksInspectionCallTimingPermission(q)
     || asksInspectionForCustomerQuestions(q) || asksInspectionPickupLocation(q)
     || asksCurrentMileage(q) || asksInspectionVehicleConcerns(q) || asksInspectionLoanerNeed(q)
-    || asksInspectionReminderContactDestination(q) || hasExplicitBookingContinuationConfirmation(text)) return false;
-  let admission = inspectionAdmissionTimeText(text);
-  const partial = state.scriptedPartialReplies.inspectionPickupDate;
+    || asksInspectionReminderContactDestination(q) || hasExplicitBookingContinuationConfirmation(repeatedTime || text)) return false;
+  if (repeatedTime) admission = repeatedTime;
   // 候補日の直後の時刻回答では、同音の「開いて」も空き案内として扱う。
   const availabilityAnswer = partial && admission.match(/^(?:はい[。.]?)?(?:お時間(?:は|が)?[。.]?)?((?:午前|午後)?\d{1,2}時(?:半|\d{1,2}分)?(?:から|は|なら)?)(?:[空開]いて(?:おり|い)?ます|空き(?:が)?あります)[。.!！]*$/);
   if (availabilityAnswer) admission = availabilityAnswer[1] + "空いております";
@@ -8001,7 +8036,8 @@ function answerInspectionPartialAppointment(text) {
     && !/(?:日車検|日間|日ほど|日程度|泊)/.test(admission)) {
     admission = admission.replace(/(\d{1,2})日/, partial.text.match(/\d{1,2}月/)[0]+'$1日');
   }
-  const dates = inspectionAppointmentDateCandidates(admission);
+  const dates = [...new Set(inspectionAppointmentDateCandidates(admission)
+    .map(({month, day}) => `${Number(month)}月${Number(day)}日`))];
   const times = [...admission.matchAll(/\d{1,2}時(?!間)/g)];
   if (!hasInspectionAppointmentProposalEvidence(admission)
     && !(dates.length === 1 && hasInspectionAppointmentProposalEvidence(text))
@@ -8009,9 +8045,10 @@ function answerInspectionPartialAppointment(text) {
     && !/\d{1,2}時.*(?:来店|お越し).*(?:ください|お願い)/.test(admission)) return false;
   if (dates.length === 1 && times.length === 0) {
     const candidate = state.inspectionAppointmentCandidate;
-    if (candidate && (Number(candidate.month) !== Number(dates[0].month)
-      || Number(candidate.day) !== Number(dates[0].day))) state.inspectionAppointmentCandidate = null;
-    const dateText = `${dates[0].month}月${dates[0].day}日`;
+    const dateText = dates[0];
+    if (candidate && `${Number(candidate.month)}月${Number(candidate.day)}日` !== dateText) {
+      state.inspectionAppointmentCandidate = null;
+    }
     const repeated = partial?.text === dateText;
     state.scriptedPartialReplies.inspectionPickupDate = {text:dateText};
     rememberFutureScriptedAchievements(text,-1);
@@ -8035,6 +8072,13 @@ function answerInspectionPartialAppointment(text) {
     rememberFutureScriptedAchievements(text, -1);
     startInspectionPickupRequest("入庫時刻を保持し、来店可否の確認に引取希望を伝えました。");
     return true;
+  }
+  if (!isPickupInspectionScenario() && declaresInspectionBookingAvailability(admission)) {
+    // 具体時刻で予約可能と伝え、お客様が了承したため、通常車検では予約を確定する。
+    state.proposedAppointment = proposal;
+    state.inspectionAppointmentIncomplete = false;
+    markScriptedStepPassed(scenario.steps.find(step => step.key === "proposed_appointment"), `${partial.text} ${text}`);
+    delete state.scriptedPartialReplies.inspectionPickupDate;
   }
   state.turn += 1;
   addMessage('customer','では、その時間でお願いします。',{audioId:'inspection_appointment_single_time_customer'});
