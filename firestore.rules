@@ -1,5 +1,10 @@
 rules_version = '2';
 
+// 成績ページの公開用データ。元の会話ログは roleplayResults に保持する。
+// roleplayScoreAccess/{小文字Googleメール}: employeeCode
+// roleplayScoreBoard/current: revision, publishedAt, firstDate, lastDate, scenarios
+// roleplayScoreProfiles/{社員コード}: revision, label, scenarios
+// roleplayScorePrintouts/{社員コード}: pdf, uploadedAt
 service cloud.firestore {
   match /databases/{database}/documents {
     function isAdmin() {
@@ -20,6 +25,95 @@ service cloud.firestore {
         && request.resource.data.startedAt.size() <= 40
         && request.resource.data.createdAt == request.time
         && request.resource.data.version == 1;
+    }
+
+    function hasScoreGoogleIdentity() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
+    function canManageScores() {
+      return hasScoreGoogleIdentity() && isAdmin();
+    }
+
+    function scoreAccessPath() {
+      return /databases/$(database)/documents/roleplayScoreAccess/$(request.auth.token.email.lower());
+    }
+
+    function canReadScoreBoard() {
+      return hasScoreGoogleIdentity() && (isAdmin() || exists(scoreAccessPath()));
+    }
+
+    function canReadScoreProfile(code) {
+      return hasScoreGoogleIdentity()
+        && (isAdmin() || (exists(scoreAccessPath()) && get(scoreAccessPath()).data.employeeCode == code));
+    }
+
+    function isStaffScoreCode(code) {
+      return code is string && code.matches('^[0-9]{6}$') && !(code in ['000000', '999999']);
+    }
+
+    function isValidScoreAccess(email) {
+      return email.size() <= 254 && email == email.lower()
+        && email.matches('^[^/@ ]+@[^/@ ]+[.][^/@ ]+$')
+        && request.resource.data.keys().hasOnly(['employeeCode'])
+        && isStaffScoreCode(request.resource.data.employeeCode);
+    }
+
+    function isValidScoreRevision(revision) {
+      return revision is string && revision.size() == 36 && revision.matches('^[a-f0-9-]+$');
+    }
+
+    function isScoreDate(date) {
+      return date is string
+        && date.matches('^([0-9]{4}-[0-9]{2}-[0-9]{2})?$');
+    }
+
+    function isValidScoreBoard() {
+      let board = request.resource.data;
+      return board.keys().hasOnly(['revision', 'publishedAt', 'firstDate', 'lastDate', 'scenarios'])
+        && isValidScoreRevision(board.revision) && board.publishedAt == request.time
+        && isScoreDate(board.firstDate) && isScoreDate(board.lastDate)
+        && board.scenarios is list && board.scenarios.size() == 3;
+    }
+
+    function isValidScoreProfile(code) {
+      let profile = request.resource.data;
+      return isStaffScoreCode(code) && profile.keys().hasOnly(['revision', 'label', 'scenarios'])
+        && isValidScoreRevision(profile.revision)
+        && profile.label is string && profile.label.size() <= 16
+        && profile.scenarios is list && profile.scenarios.size() == 3;
+    }
+
+    function isValidScorePrintout(code) {
+      let printout = request.resource.data;
+      return isStaffScoreCode(code) && printout.keys().hasOnly(['pdf', 'uploadedAt'])
+        && printout.pdf is string && printout.pdf.size() >= 12 && printout.pdf.size() <= 800000
+        && printout.uploadedAt == request.time;
+    }
+
+    match /roleplayScoreAccess/{email} {
+      allow get: if canManageScores()
+        || (hasScoreGoogleIdentity() && email == request.auth.token.email.lower());
+      allow list, delete: if canManageScores();
+      allow create, update: if canManageScores() && isValidScoreAccess(email);
+    }
+
+    match /roleplayScoreBoard/{documentId} {
+      allow get: if documentId == 'current' && canReadScoreBoard();
+      allow create, update: if documentId == 'current' && canManageScores() && isValidScoreBoard();
+    }
+
+    match /roleplayScoreProfiles/{code} {
+      allow get: if canReadScoreProfile(code);
+      allow create, update: if canManageScores() && isValidScoreProfile(code);
+    }
+
+    match /roleplayScorePrintouts/{code} {
+      allow get: if canReadScoreProfile(code);
+      allow create, update: if canManageScores() && isValidScorePrintout(code);
     }
 
     match /roleplay/{documentId} {

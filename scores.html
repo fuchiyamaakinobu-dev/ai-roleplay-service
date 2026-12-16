@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>成績を見る | AI接客ロープレ</title>
+  <link rel="stylesheet" href="./scores.css">
+  <script type="module" src="./scores.mjs"></script>
+</head>
+<body>
+  <main class="score-shell">
+    <header class="score-header">
+      <div>
+        <p class="eyebrow">AI接客ロープレ</p>
+        <h1>成績を見る</h1>
+      </div>
+      <nav class="actions" aria-label="画面操作">
+        <a class="button" href="./index.html">ロープレ画面へ</a>
+        <button id="logout" type="button" hidden>ログアウト</button>
+      </nav>
+    </header>
+
+    <section class="panel" id="loginPanel" aria-labelledby="loginHeading">
+      <h2 id="loginHeading">Googleアカウントでログイン</h2>
+      <p>管理者に登録されたアカウントで、成績と個人票を確認できます。</p>
+      <button class="primary" id="login" type="button">Googleでログイン</button>
+    </section>
+    <p id="status" class="notice" role="status" aria-live="polite"></p>
+
+    <section id="dashboard" hidden aria-label="ロープレ成績">
+      <div class="panel toolbar">
+        <div class="toolbar-field">
+          <label for="scenario">シナリオ</label>
+          <select id="scenario"></select>
+        </div>
+        <p id="period" class="muted"></p>
+        <a class="button ranking-jump" href="#rankingHeading">ランキングへ</a>
+        <button id="refresh" type="button">再読み込み</button>
+      </div>
+      <div class="dashboard-grid">
+        <section class="panel leaderboard" aria-labelledby="rankingHeading">
+          <h2 id="rankingHeading">ランキング</h2>
+          <p class="muted">同じシナリオの平均点順。同点は同順位です。採点1回の順位は参考です。</p>
+          <div id="ranking"></div>
+        </section>
+        <section class="panel personal" aria-labelledby="personalHeading">
+          <div class="section-head">
+            <h2 id="personalHeading">自分の成績</h2>
+            <div class="actions">
+              <button class="primary" id="print" type="button" hidden>個人票を印刷</button>
+              <button id="pastPrint" type="button" hidden>前回の成績表を開く</button>
+            </div>
+          </div>
+          <p id="personalStatus" class="muted"></p>
+          <div id="report"></div>
+        </section>
+      </div>
+    </section>
+
+    <details class="panel management" id="management" hidden>
+      <summary>管理者設定</summary>
+      <div class="management-grid">
+        <section aria-labelledby="accessHeading">
+          <h2 id="accessHeading">成績を見られるスタッフ</h2>
+          <form id="accessForm" class="form-grid">
+            <label>Googleメール<input name="email" type="email" maxlength="254" required></label>
+            <label>社員コード<input name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label>
+            <button type="submit">登録</button>
+          </form>
+          <ul id="roster" class="roster"></ul>
+          <div id="adminPreviewArea" class="toolbar-field" hidden>
+            <label for="adminPreview">確認する個人票</label>
+            <select id="adminPreview"></select>
+          </div>
+        </section>
+        <section aria-labelledby="publishHeading">
+          <h2 id="publishHeading">ランキングと個人票を更新</h2>
+          <p>直近500件の保存結果から集計します。登録スタッフの画面には、管理者が最後に更新した成績が表示されます。</p>
+          <button class="primary" id="publish" type="button">最新の成績を反映する</button>
+          <h2>前回配布した個人票</h2>
+          <p>前回のZIPを展開し、ファイル名が「個人票_社員コード.pdf」の本人用PDFを選択します。</p>
+          <form id="archiveForm" class="toolbar-field">
+            <label for="archiveFiles">個人票PDF</label>
+            <input type="file" id="archiveFiles" accept="application/pdf,.pdf" multiple required>
+            <div><button type="submit">前回の成績表を登録</button></div>
+          </form>
+        </section>
+      </div>
+      <p id="adminStatus" class="notice" role="status"></p>
+    </details>
+    <section id="printSheet" aria-label="印刷用個人票"></section>
+  </main>
+</body>
+</html>

@@ -832,6 +832,13 @@ h1 {
   padding: 0 12px;
 }
 
+.score-shortcut {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
 .conversation {
   display: flex;
   flex-direction: column;
