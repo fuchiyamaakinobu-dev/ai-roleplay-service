@@ -79,7 +79,7 @@ function pointAverage(sum, attempts) {
   return Math.round((sum * 10) / attempts) / 10;
 }
 
-function personSummary(entries) {
+function phaseTotals(entries) {
   const phases = PHASES.map(() => ({ good: 0, improve: 0 }));
   for (const {record} of entries) {
     phaseEvidence(record).forEach((evidence, index) => {
@@ -87,13 +87,31 @@ function personSummary(entries) {
       phases[index].improve += Number(evidence.improve);
     });
   }
+  return phases;
+}
+
+function monthlyAverages(entries) {
+  const totals = new Map();
+  for (const {record, time} of entries) {
+    const month = dateFormat.format(time).slice(0, 7);
+    if (!totals.has(month)) totals.set(month, { sum: 0, attempts: 0, staff: new Set() });
+    const total = totals.get(month);
+    total.sum += record.score;
+    total.attempts += 1;
+    total.staff.add(record.employeeCode);
+  }
+  return [...totals].filter(([, total]) => total.staff.size > 1).slice(-8)
+    .map(([date, {sum, attempts}]) => ({date, score: pointAverage(sum, attempts)}));
+}
+
+function personSummary(entries) {
   const scores = entries.map(entry => entry.record.score);
   return {
     best: scores.length ? Math.max(...scores) : null,
     latest: scores.at(-1) ?? null,
     change: scores.length > 1 ? scores.at(-1) - scores.at(-2) : null,
     recent: entries.slice(-8).map(({record, time}) => ({ date: dateFormat.format(time), score: record.score })),
-    phases
+    phases: phaseTotals(entries)
   };
 }
 
@@ -106,7 +124,12 @@ export function buildScoreView(records, staffCodes, revision) {
     return [{ record, time }];
   }).sort((a, b) => a.time - b.time);
 
-  const codes = [...new Set(valid.map(entry => entry.record.employeeCode))].sort();
+  const codes = [...new Set(valid.map(entry => entry.record.employeeCode))];
+  const random = crypto.getRandomValues(new Uint32Array(codes.length));
+  for (let index = codes.length - 1; index > 0; index -= 1) {
+    const swap = random[index] % (index + 1);
+    [codes[index], codes[swap]] = [codes[swap], codes[index]];
+  }
   const labels = new Map(codes.map((code, index) => [code, "スタッフ " + String(index + 1).padStart(2, "0")]));
   const profiles = new Map([...new Set(staffCodes)].filter(isStaffCode).map(code => [
     code, { revision, label: labels.get(code) || "", scenarios: [] }
@@ -141,12 +164,14 @@ export function buildScoreView(records, staffCodes, revision) {
         participants: participants.length });
     }
     const total = participants.reduce((sum, row) => sum + row.sum, 0);
-    return { key, rows, attempts: entries.length, average: entries.length ? pointAverage(total, entries.length) : null };
+    return { key, rows, attempts: entries.length, average: entries.length ? pointAverage(total, entries.length) : null,
+      phases: phaseTotals(entries), monthly: monthlyAverages(entries) };
   });
 
   return {
     board: {
       revision,
+      audience: "everyone",
       firstDate: valid.length ? dateFormat.format(valid[0].time) : "",
       lastDate: valid.length ? dateFormat.format(valid.at(-1).time) : "",
       scenarios

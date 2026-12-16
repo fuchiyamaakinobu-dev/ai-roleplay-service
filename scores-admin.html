@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>成績管理 | AI接客ロープレ</title>
+  <link rel="stylesheet" href="./scores.css">
+  <script type="module" src="./scores-admin.mjs"></script>
+</head>
+<body>
+  <main class="score-shell">
+    <header class="score-header">
+      <div>
+        <p class="eyebrow">AI接客ロープレ</p>
+        <h1>成績管理</h1>
+      </div>
+      <nav class="actions" aria-label="画面操作">
+        <a class="button" href="./admin.html">シナリオ管理へ</a>
+        <a class="button" href="./scores.html">成績画面へ</a>
+        <button id="logout" type="button" hidden>ログアウト</button>
+      </nav>
+    </header>
+    <section class="panel" id="loginPanel" aria-labelledby="loginHeading">
+      <h2 id="loginHeading">管理者のGoogleアカウント</h2>
+      <button class="primary" id="login" type="button">Googleでログイン</button>
+    </section>
+    <p id="status" class="notice" role="status"></p>
+
+    <section class="panel management" id="management" hidden aria-label="成績管理の操作">
+      <div class="management-grid">
+        <section aria-labelledby="accessHeading">
+          <h2 id="accessHeading">個人の成績を見られるスタッフ</h2>
+          <form id="accessForm" class="form-grid">
+            <label>Googleメール<input name="email" type="email" maxlength="254" required></label>
+            <label>社員コード<input name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label>
+            <button type="submit">登録</button>
+          </form>
+          <ul id="roster" class="roster"></ul>
+        </section>
+        <section aria-labelledby="publishHeading">
+          <h2 id="publishHeading">ランキングと個人票を更新</h2>
+          <p>直近500件の保存結果から集計します。匿名ランキングと全体の分析は、成績画面を開いた誰でも見られます。</p>
+          <button class="primary" id="publish" type="button">最新の成績を反映する</button>
+          <h2>前回配布した個人票</h2>
+          <p>前回のZIPを展開し、ファイル名が「個人票_社員コード.pdf」の本人用PDFを選択します。</p>
+          <form id="archiveForm" class="toolbar-field">
+            <label for="archiveFiles">個人票PDF</label>
+            <input type="file" id="archiveFiles" accept="application/pdf,.pdf" multiple required>
+            <div><button type="submit">前回の成績表を登録</button></div>
+          </form>
+        </section>
+      </div>
+      <p id="adminStatus" class="notice" role="status"></p>
+    </section>
+  </main>
+</body>
+</html>
