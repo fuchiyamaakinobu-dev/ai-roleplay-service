@@ -39,9 +39,9 @@ function dateLabel(date) {
   return date.slice(5).replace(/^0/, "").replace("-0", "/").replace("-", "/");
 }
 
-function chart(recent, average) {
+function chart(recent, average, monthly = false) {
   const figure = element("figure", undefined, "trend");
-  figure.append(element("h3", "直近の得点推移"));
+  figure.append(element("h3", monthly ? "全体の月別平均点" : "直近の得点推移"));
   const svg = svgElement("svg", { viewBox: "0 0 500 152", role: "img" });
   svg.setAttribute("aria-label", recent.map(attempt => attempt.date + " " + attempt.score + "点").join("、"));
   const vertical = score => 123 - score * 1.04;
@@ -63,9 +63,13 @@ function chart(recent, average) {
   coordinates.forEach(({x, y}, index) => {
     svg.append(svgElement("circle", {cx: x, cy: y, r: 4, class: "trend-dot"}));
     svg.append(svgElement("text", {x, y: y - 8, "text-anchor": "middle", class: "trend-score"}, recent[index].score));
-    svg.append(svgElement("text", {x, y: 143, "text-anchor": "middle", class: "trend-text"}, dateLabel(recent[index].date)));
+    const date = recent[index].date;
+    svg.append(svgElement("text", {x, y: 143, "text-anchor": "middle", class: "trend-text"},
+      monthly ? date.slice(2).replace("-", "/") : dateLabel(date)));
   });
-  figure.append(svg, element("figcaption", average === null
+  figure.append(svg, element("figcaption", monthly
+    ? "2人以上の採点がある月を最大8カ月表示。破線は集計期間の全体平均 " + average.toFixed(1) + "点。"
+    : average === null
     ? "100点満点。左から実施順。"
     : "左から実施順。破線は全体の平均 " + average.toFixed(1) + "点。"));
   return figure;
@@ -91,17 +95,19 @@ function coachingText(attempt, phase) {
   return PHASES[phase].coach;
 }
 
-function firstPhaseFeedback(attempt) {
+function firstPhaseFeedback(attempt, group = false) {
   const panel = element("div", undefined, "feedback");
   const {strength, improve} = feedbackPhases(attempt.phases);
   const praise = strength === null ? "良かった点の記録はまだありません。"
-    : "続けたい強み　" + PHASES[strength].name + "（" + attempt.phases[strength].good + "回）";
+    : (group ? "全体の強み　" : "続けたい強み　") + PHASES[strength].name + "（" + attempt.phases[strength].good + "回）";
   panel.append(element("p", praise, "strength"));
   if (improve !== null) {
-    panel.append(element("p", "次の練習　" + PHASES[improve].name + "（改善の記録 " + attempt.phases[improve].improve + "回）", "improve"),
+    panel.append(element("p", (group ? "全体の改善ポイント　" : "次の練習　")
+      + PHASES[improve].name + "（改善の記録 " + attempt.phases[improve].improve + "回）", "improve"),
       element("p", coachingText(attempt, improve)));
   } else {
-    panel.append(element("p", "次の練習　同じ流れでもう一度練習して、得点の変化を確かめましょう。"));
+    panel.append(element("p", group ? "改善点の記録はまだありません。"
+      : "次の練習　同じ流れでもう一度練習して、得点の変化を確かめましょう。"));
   }
   return panel;
 }
@@ -125,6 +131,41 @@ export function renderRanking(container, boardEntry, ownLabel) {
 
 function phaseNote() {
   return element("p", "良＝良かった点、改＝改善点が記録された回数。1回に両方付くことがあり、未記録は達成を示しません。", "muted");
+}
+
+export function renderOverview(container, boardEntry) {
+  container.replaceChildren();
+  if (!boardEntry.attempts) {
+    container.append(element("p", "このシナリオの採点結果はまだありません。", "muted"));
+    return;
+  }
+  container.append(element("p", boardEntry.rows.length + "人  ｜  採点 " + boardEntry.attempts
+    + "回  ｜  全体平均 " + boardEntry.average.toFixed(1) + "点", "rank-number"),
+  firstPhaseFeedback(boardEntry, true));
+  if (boardEntry.monthly.length) {
+    container.append(chart(boardEntry.monthly, boardEntry.average, true));
+  } else {
+    container.append(element("p", "月別平均点は、同じ月に2人以上の採点があると表示します。", "muted trend"));
+  }
+
+  const phases = element("div", undefined, "phase-bars");
+  phases.append(element("h3", "会話フェーズごとの評価記録"));
+  for (const [index, {good, improve}] of boardEntry.phases.entries()) {
+    const row = element("div", undefined, "phase-bar");
+    const label = element("span", PHASES[index].name);
+    const bars = element("span", undefined, "phase-meter");
+    for (const [count, kind] of [[good, "strength"], [improve, "improve"]]) {
+      const track = element("span", undefined, kind);
+      const bar = element("span");
+      bar.style.width = (100 * count / boardEntry.attempts) + "%";
+      track.append(bar);
+      bars.append(track);
+    }
+    bars.setAttribute("aria-hidden", "true");
+    row.append(label, bars, element("span", "良 " + good + "回　改 " + improve + "回", "phase-count"));
+    phases.append(row);
+  }
+  container.append(phases, phaseNote());
 }
 
 export function renderPersonal(container, attempt, boardEntry) {

@@ -41,10 +41,12 @@ input, select { min-width: 0; width: 100%; min-height: 42px; padding: 6px 9px; }
 label { display: grid; gap: 4px; font-weight: 700; }
 .toolbar { justify-content: space-between; align-items: end; margin-bottom: 16px; }
 .toolbar-field { display: grid; gap: 5px; }
-.ranking-jump { display: none; }
 .dashboard-grid { display: grid; grid-template-columns: minmax(300px, 4fr) minmax(0, 6fr); gap: 16px; }
 .dashboard-grid > section { align-self: start; }
-#ranking, #report { margin-top: 14px; }
+#ranking, #overview, #report { margin-top: 14px; }
+.personal { margin-top: 16px; }
+#detailForm { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
+#detailForm label { width: min(100%, 12rem); }
 .table-wrap { overflow: auto; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { text-align: start; padding: 8px 9px; border-bottom: 1px solid var(--line); }
@@ -66,12 +68,17 @@ thead th { background: var(--surface); font-size: .82rem; }
 .trend-text { font: 12px sans-serif; fill: var(--muted); }
 .trend-score { font: 700 12px sans-serif; fill: var(--ink); }
 .phases-table th, .phases-table td { padding: 5px 8px; }
+.phase-bars { margin: 12px 0 8px; }
+.phase-bar { display: grid; grid-template-columns: minmax(9rem, 1fr) minmax(0, 1.2fr) max-content; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: .82rem; }
+.phase-meter, .phase-meter > span, .phase-meter > span > span { display: block; }
+.phase-meter > span { height: 4px; margin: 2px 0; background: var(--surface); }
+.phase-meter > span > span { height: 100%; background: currentColor; }
+.phase-count { font-variant-numeric: tabular-nums; }
 .strength { color: var(--accent); }
 .improve { color: var(--attention); }
 .feedback { margin-top: 14px; border-left: 3px solid var(--accent); background: var(--surface); padding: 10px 12px; }
 .feedback p + p { margin-top: 6px; }
 .management { margin-top: 16px; }
-summary { font-weight: 700; cursor: pointer; }
 .management-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: 14px; }
 .management h2:not(:first-child) { margin-top: 15px; }
 .form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(95px, .5fr) auto; gap: 7px; align-items: end; }
@@ -82,8 +89,6 @@ summary { font-weight: 700; cursor: pointer; }
 @media (max-width: 760px) {
   .score-shell { width: min(100% - 24px, 640px); }
   .dashboard-grid, .management-grid { grid-template-columns: 1fr; }
-  .ranking-jump { display: inline-block; }
-  .personal { grid-row: 1; }
   .form-grid { grid-template-columns: 1fr 1fr; }
   .form-grid > label:first-child { grid-column: 1 / -1; }
   th, td { padding: 6px; }
