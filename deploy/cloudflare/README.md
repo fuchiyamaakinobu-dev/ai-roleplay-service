@@ -1,10 +1,10 @@
 # 公開APIの構成と更新
 
-GitHub Pagesの画面・MP3を維持し、Groq通信だけWorkers Freeに配置する。
+GitHub Pagesで画面・MP3を配信し、Workers FreeでGroq通信と社員コードによる成績検索を扱う。
 SQLite Durable Objectで全利用者合計1日50回（日本時間）を永続管理する。現行Workerに15秒間隔制限はない。
 Groqの429時はRetry-Afterに従い1秒〜24時間、指定がなければ60秒停止。無料枠の容量を保証する数値ではなくアプリ独自の上限。
 公開APIはログイン認証なし。Origin制限は認証ではないため第三者が上限を消費する可能性がある。
-回数や時刻以外のスタッフ発言・キーはDurable Objectに保存しない。
+ロープレの利用回数と時刻は予算用のDurable Objectに保存する。成績用のDurable Objectは、個人集計とランキングを現在・前回公開分の2回分保持する。
 
 ## アカウント登録後の手順
 
@@ -17,3 +17,7 @@ Groqの429時はRetry-Afterに従い1秒〜24時間、指定がなければ60秒
 
 既存の公開先は https://ai-roleplay-api.fuchiyama-akinobu.workers.dev 。GROQ_API_KEYは既存Secretを維持する。候補actionや選択検証を更新する場合は、Workersを先に更新してから対応フロントを公開する。
 LLM_ENABLED=falseでAPIを止められる。Groqキーを削除した場合も既存ルールへ戻す。
+
+## 成績検索
+
+Firestoreで管理者権限を確認したリクエストのみ、成績の公開を受け付ける。社員コードの検索は接続元ごとに1分20回を目安に制限し、該当コードの集計を1件返す。デプロイ後は「成績管理」で最新の結果を反映してから、成績画面で表示を確認する。

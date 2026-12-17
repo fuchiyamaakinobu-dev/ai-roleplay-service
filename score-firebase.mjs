@@ -1,6 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-auth.js";
-import { collection, doc, getFirestore } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js";
+import { doc, getFirestore } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js";
 
 const app = initializeApp({
   apiKey: "AIzaSyDZje28Atsfcmr0ifqlG-l2BAa3i5hjLF0",
@@ -16,8 +16,6 @@ export const provider = new GoogleAuthProvider();
 provider.setCustomParameters({ prompt: "select_account" });
 export const ADMIN_EMAIL = "fuchiyama.akinobu@gmail.com";
 export const boardRef = doc(db, "roleplayScoreBoard", "current");
-export const access = collection(db, "roleplayScoreAccess");
-export const profileRef = code => doc(db, "roleplayScoreProfiles", code);
 export const archiveRef = code => doc(db, "roleplayScorePrintouts", code);
 
 export async function verifiedGoogleEmail(user) {

@@ -1,117 +1,83 @@
 import { onAuthStateChanged, signInWithPopup, signOut } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-auth.js";
 import {
-  collection, deleteDoc, doc, getDocsFromServer, limit, orderBy, query,
-  runTransaction, serverTimestamp, writeBatch
+  collection, getDocFromServer, getDocsFromServer, limit, orderBy, query, serverTimestamp, setDoc, writeBatch
 } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js";
+import { scoreRequest } from "./score-api.mjs";
 import { buildScoreView, isStaffCode } from "./score-data.mjs";
-import { access, ADMIN_EMAIL, archiveRef, auth, boardRef, db, profileRef, provider, verifiedGoogleEmail } from "./score-firebase.mjs";
+import { ADMIN_EMAIL, archiveRef, auth, boardRef, db, provider, verifiedGoogleEmail } from "./score-firebase.mjs";
 
 const elements = Object.fromEntries([
-  "loginPanel", "login", "logout", "status", "management",
-  "accessForm", "roster", "publish", "archiveForm", "archiveFiles", "adminStatus"
+  "loginPanel", "login", "logout", "status", "management", "publish", "adminStatus",
+  "archiveForm", "archiveFiles", "archiveOpenForm", "archiveCode", "archiveStatus"
 ].map(id => [id, document.getElementById(id)]));
+
 let generation = 0;
 let userIsAdmin = false;
+let archiveUrl = null;
 
-function status(message) {
-  elements.status.textContent = message;
+function clearArchive() {
+  if (archiveUrl) URL.revokeObjectURL(archiveUrl);
+  archiveUrl = null;
+  elements.archiveStatus.replaceChildren();
 }
 
-function errorMessage(error, fallback) {
-  if (error?.code === "permission-denied") return "この操作を行う権限を確認できません。";
-  return error instanceof InputError ? error.message : fallback;
+async function refreshIdentity(user) {
+  const token = ++generation;
+  userIsAdmin = false;
+  clearArchive();
+  elements.adminStatus.textContent = "";
+  elements.loginPanel.hidden = Boolean(user);
+  elements.logout.hidden = !user;
+  elements.management.hidden = true;
+  elements.status.textContent = "";
+  if (!user) return;
+  try {
+    const email = await verifiedGoogleEmail(user);
+    if (token !== generation) return;
+    userIsAdmin = email === ADMIN_EMAIL;
+    elements.management.hidden = !userIsAdmin;
+    if (!userIsAdmin) elements.status.textContent = "成績管理は管理者のGoogleアカウントで開いてください。";
+  } catch {
+    if (token === generation) elements.status.textContent = "管理者権限を確認できませんでした。";
+  }
 }
 
 class InputError extends Error {}
 
-async function loadRoster() {
-  const current = await getDocsFromServer(access);
-  return current.docs.map(item => ({ email: item.id, ...item.data() }))
-    .sort((a, b) => a.employeeCode.localeCompare(b.employeeCode) || a.email.localeCompare(b.email));
-}
-
-function paintRoster(roster) {
-  elements.roster.replaceChildren(...roster.map(({email, employeeCode: code}) => {
-    const item = document.createElement("li");
-    const label = document.createElement("span");
-    label.textContent = code + "　" + email;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = "解除";
-    button.setAttribute("aria-label", code + "の閲覧登録を解除");
-    button.addEventListener("click", () => adminAction(button, async () => {
-      if (!window.confirm(code + " の閲覧登録を解除しますか？")) return "登録を保持しました。";
-      await deleteDoc(doc(access, email));
-      await refresh();
-      return "閲覧登録を解除しました。";
-    }));
-    item.append(label, button);
-    return item;
-  }));
-  if (!roster.length) elements.roster.textContent = "登録されたスタッフはまだいません。";
-}
-
-async function refresh() {
-  const token = ++generation;
-  const user = auth.currentUser;
-  userIsAdmin = false;
-  elements.loginPanel.hidden = Boolean(user);
-  elements.logout.hidden = !user;
-  elements.management.hidden = true;
-  elements.roster.replaceChildren();
-  status("");
-  if (!user) return;
-  status("管理者権限を確認しています…");
-  try {
-    const email = await verifiedGoogleEmail(user);
-    if (token !== generation) return;
-    if (email !== ADMIN_EMAIL) {
-      status("成績管理は管理者のGoogleアカウントで開いてください。");
-      return;
-    }
-    const accounts = await loadRoster();
-    if (token !== generation) return;
-    userIsAdmin = true;
-    paintRoster(accounts);
-    elements.management.hidden = false;
-    status("");
-  } catch (error) {
-    if (token === generation) status(errorMessage(error, "管理画面を読み込めませんでした。"));
-  }
-}
-
-async function adminAction(button, perform) {
+async function adminAction(button, status, perform) {
   const user = auth.currentUser;
   if (!userIsAdmin || !user) return;
   button.disabled = true;
-  elements.adminStatus.textContent = "処理中…";
+  status.textContent = "処理中…";
   try {
-    const message = await perform();
-    if (auth.currentUser === user) elements.adminStatus.textContent = message;
+    const result = await perform(user);
+    if (auth.currentUser === user) {
+      if (typeof result === "string") status.textContent = result;
+      else status.replaceChildren(result);
+    }
   } catch (error) {
-    if (auth.currentUser === user) elements.adminStatus.textContent =
-      errorMessage(error, "更新できませんでした。接続を確認して再度お試しください。");
+    if (auth.currentUser !== user) return;
+    status.textContent = error instanceof InputError ? error.message
+      : "操作を完了できませんでした。接続を確認して再度お試しください。";
   } finally {
     button.disabled = false;
   }
 }
 
-async function publishScores() {
-  const [history, accounts] = await Promise.all([
-    getDocsFromServer(query(collection(db, "roleplayResults"), orderBy("createdAt", "desc"), limit(500))),
-    loadRoster()
-  ]);
-  const records = history.docs.map(item => item.data());
+async function publishScores(user) {
+  const history = await getDocsFromServer(query(collection(db, "roleplayResults"), orderBy("createdAt", "desc"), limit(500)));
   // Reverse the database order so equal completion times stay oldest-first.
-  records.reverse();
-  const revision = crypto.randomUUID();
-  const {board, profiles} = buildScoreView(records, accounts.map(item => item.employeeCode), revision);
-  if (profiles.size > 498) throw new InputError("1回の更新で処理できる登録スタッフ数を超えています。");
-  const batch = writeBatch(db);
-  batch.set(boardRef, {...board, publishedAt: serverTimestamp()});
-  for (const [code, profile] of profiles) batch.set(profileRef(code), profile);
-  await batch.commit();
-  return "ランキングと個人票を更新しました（採点 " + board.scenarios.reduce((total, row) => total + row.attempts, 0) + "回）。";
+  const records = history.docs.map(item => item.data()).reverse();
+  const {board, profiles} = buildScoreView(records, null, crypto.randomUUID());
+  await scoreRequest("publish", {board, profiles:Object.fromEntries(profiles)}, await user.getIdToken());
+  const total = board.scenarios.reduce((sum, scenario) => sum + scenario.attempts, 0);
+  const message = "ランキングと個人票を更新しました（採点 " + total + "回、個人票 " + profiles.size + "人分）。";
+  try {
+    await setDoc(boardRef, {...board, publishedAt:serverTimestamp()});
+  } catch {
+    return message + " ランキングの予備データを更新できませんでした。";
+  }
+  return message;
 }
 
 function encodePdf(bytes) {
@@ -123,14 +89,12 @@ function encodePdf(bytes) {
 }
 
 async function uploadPastReports(files) {
-  const accounts = await loadRoster();
-  const codes = new Set(accounts.map(item => item.employeeCode));
   const seen = new Set();
   const batch = writeBatch(db);
   let total = 0;
   for (const file of files) {
     const code = file.name.match(/^個人票_([0-9]{6})\.pdf$/i)?.[1];
-    if (!codes.has(code) || seen.has(code)) throw new InputError("登録済みスタッフの「個人票_社員コード.pdf」を1人につき1枚選択してください。");
+    if (!isStaffCode(code) || seen.has(code)) throw new InputError("「個人票_社員コード.pdf」を1人につき1枚選択してください。");
     if (file.size < 8 || file.size > 600000) throw new InputError("各PDFの上限は600KBです。");
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (new TextDecoder().decode(bytes.subarray(0, 5)) !== "%PDF-") throw new InputError("PDFとして開けるファイルを選択してください。");
@@ -145,49 +109,45 @@ async function uploadPastReports(files) {
   elements.archiveForm.reset();
   return seen.size + "人分の前回の成績表を登録しました。";
 }
+async function openArchive(user) {
+  const code = elements.archiveCode.value.trim();
+  if (!isStaffCode(code)) throw new InputError("6桁の社員コードを入力してください。");
+  const archived = await getDocFromServer(archiveRef(code));
+  if (auth.currentUser !== user) return "";
+  if (!archived.exists()) return "この社員コードで保管されたPDFはありません。";
+  const file = Uint8Array.from(atob(archived.data().pdf), character => character.charCodeAt(0));
+  archiveUrl = URL.createObjectURL(new Blob([file], {type:"application/pdf"}));
+  const link = document.createElement("a");
+  link.href = archiveUrl;
+  link.target = "_blank";
+  link.rel = "noopener";
+  link.textContent = "保管済みPDFを表示・印刷 ↗";
+  return link;
+}
 
 elements.login.addEventListener("click", async () => {
   elements.login.disabled = true;
   try {
     await signInWithPopup(auth, provider);
   } catch {
-    status("Googleログインを完了できませんでした。もう一度お試しください。");
+    elements.status.textContent = "Googleログインを完了できませんでした。もう一度お試しください。";
   } finally {
     elements.login.disabled = false;
   }
 });
-
-elements.logout.addEventListener("click", () => signOut(auth).catch(() => status("ログアウトできませんでした。")));
-
-elements.accessForm.addEventListener("submit", event => {
-  event.preventDefault();
-  const fields = new FormData(elements.accessForm);
-  const email = String(fields.get("email")).trim().toLowerCase();
-  const employeeCode = String(fields.get("code")).trim();
-  adminAction(event.submitter, async () => {
-    if (!isStaffCode(employeeCode) || !/^[^/@\s]+@[^/@\s]+\.[^/@\s]+$/.test(email)) {
-      throw new InputError("スタッフの6桁の社員コードとGoogleメールを入力してください。");
-    }
-    const ref = doc(access, email);
-    await runTransaction(db, async transaction => {
-      const existing = await transaction.get(ref);
-      if (existing.exists() && existing.data().employeeCode !== employeeCode) {
-        throw new InputError("このメールは別の社員コードに登録済みです。該当する登録を解除してから追加してください。");
-      }
-      transaction.set(ref, {employeeCode});
-    });
-    elements.accessForm.reset();
-    await refresh();
-    return "閲覧先を登録しました。新しいスタッフの個人票は「最新の成績を反映する」で更新できます。";
-  });
-});
-elements.publish.addEventListener("click", () => adminAction(elements.publish, publishScores));
+elements.logout.addEventListener("click", () => signOut(auth).catch(() => {
+  elements.status.textContent = "ログアウトできませんでした。";
+}));
+elements.publish.addEventListener("click", () => adminAction(elements.publish, elements.adminStatus, publishScores));
 elements.archiveForm.addEventListener("submit", event => {
   event.preventDefault();
-  adminAction(event.submitter, () => uploadPastReports([...elements.archiveFiles.files]));
+  clearArchive();
+  void adminAction(event.submitter, elements.archiveStatus, () => uploadPastReports([...elements.archiveFiles.files]));
 });
-
-onAuthStateChanged(auth, () => {
-  elements.adminStatus.textContent = "";
-  refresh();
+elements.archiveOpenForm.addEventListener("submit", event => {
+  event.preventDefault();
+  clearArchive();
+  void adminAction(event.submitter, elements.archiveStatus, openArchive);
 });
+window.addEventListener("pagehide", clearArchive);
+onAuthStateChanged(auth, refreshIdentity);

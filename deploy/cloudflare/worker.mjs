@@ -1,5 +1,7 @@
 import { judgeWithGroq, MODEL } from '../../lab/intent-core.mjs';
 import { validSelection } from '../../lab/selection-core.mjs';
+import { handleScores } from './score-lookup.mjs';
+export { RoleplayScoreLookup } from './score-lookup.mjs';
 
 const json = (body, status = 200) => Response.json(body, {status, headers:{'Cache-Control':'no-store'}});
 const dayAt = now => new Date(now + 9 * 3600000).toISOString().slice(0,10);
@@ -43,12 +45,13 @@ export async function handle(request, env, judge = judgeWithGroq) {
     headers.set('Access-Control-Allow-Origin',env.ALLOWED_ORIGIN);
     headers.set('Vary','Origin');
     headers.set('Access-Control-Allow-Methods','GET, POST, OPTIONS');
-    headers.set('Access-Control-Allow-Headers','Content-Type');
+    headers.set('Access-Control-Allow-Headers','Content-Type, Authorization');
     return new Response(response.body,{status:response.status,headers});
   };
   if (request.method === 'OPTIONS') return cors(new Response(null,{status:204}));
   try {
     const path = new URL(request.url).pathname;
+    if (path.startsWith('/api/scores/')) return cors(await handleScores(request, env, path));
     const budget = env.BUDGET.get(env.BUDGET.idFromName('global'));
     const ready = env.LLM_ENABLED === 'true' && !!env.GROQ_API_KEY;
     if (request.method === 'GET' && path === '/api/status') {

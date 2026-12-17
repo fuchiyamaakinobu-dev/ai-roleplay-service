@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>成績を見る | AI接客ロープレ</title>
   <link rel="stylesheet" href="./scores.css">
+  <script src="./llm-public-config.js?v=20261015-1"></script>
   <script type="module" src="./scores.mjs"></script>
 </head>
 <body>
@@ -47,19 +48,18 @@
         <h2 id="personalHeading">自分の成績</h2>
         <div class="actions">
           <button class="primary" id="print" type="button" hidden>個人票を印刷</button>
-          <button id="pastPrint" type="button" hidden>前回の成績表を開く</button>
-          <button id="logout" type="button" hidden>ログアウト</button>
+          <button id="pastPrint" type="button" hidden>前回公開分の個人票を印刷</button>
+          <button id="closeDetail" type="button" hidden>個人の成績を閉じる</button>
         </div>
       </div>
-      <p class="muted" id="detailHelp">社員コードを入力し、登録済みのGoogleアカウントで本人確認します。</p>
+      <p class="muted" id="detailHelp">社員コードを入力すると、得点の推移・順位・強みと改善点を確認できます。</p>
       <form id="detailForm" aria-describedby="detailHelp">
         <label for="employeeCode">社員コード
           <input id="employeeCode" name="employeeCode" type="text" inputmode="numeric" pattern="[0-9０-９]{6}" maxlength="6" autocomplete="off" required>
         </label>
-        <button type="submit" id="openDetail" disabled>詳しい成績を見る</button>
+        <button class="primary" type="submit" id="openDetail">詳しい成績を見る</button>
       </form>
       <p id="personalStatus" class="notice" role="status"></p>
-      <p id="archiveStatus" class="notice" role="status"></p>
       <div id="report"></div>
     </section>
     <section id="printSheet" aria-label="印刷用個人票"></section>

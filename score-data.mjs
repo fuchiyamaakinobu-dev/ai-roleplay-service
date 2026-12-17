@@ -125,14 +125,9 @@ export function buildScoreView(records, staffCodes, revision) {
   }).sort((a, b) => a.time - b.time);
 
   const codes = [...new Set(valid.map(entry => entry.record.employeeCode))];
-  const random = crypto.getRandomValues(new Uint32Array(codes.length));
-  for (let index = codes.length - 1; index > 0; index -= 1) {
-    const swap = random[index] % (index + 1);
-    [codes[index], codes[swap]] = [codes[swap], codes[index]];
-  }
-  const labels = new Map(codes.map((code, index) => [code, "スタッフ " + String(index + 1).padStart(2, "0")]));
-  const profiles = new Map([...new Set(staffCodes)].filter(isStaffCode).map(code => [
-    code, { revision, label: labels.get(code) || "", scenarios: [] }
+  const rankedCodes = new Set(codes);
+  const profiles = new Map([...new Set(staffCodes ?? codes)].filter(isStaffCode).map(code => [
+    code, { revision, label: rankedCodes.has(code) ? code : "", scenarios: [] }
   ]));
 
   const scenarios = SCENARIOS.map(({key}) => {
@@ -152,7 +147,7 @@ export function buildScoreView(records, staffCodes, revision) {
       const previous = participants[index - 1];
       const rank = previous && participantOrder(previous, participant) === 0
         ? ranks.get(previous.code).rank : index + 1;
-      const row = { label: labels.get(participant.code), rank, attempts: participant.attempts,
+      const row = { label: participant.code, rank, attempts: participant.attempts,
         average: pointAverage(participant.sum, participant.attempts) };
       ranks.set(participant.code, row);
       return row;

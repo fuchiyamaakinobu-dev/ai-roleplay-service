@@ -133,6 +133,11 @@ service cloud.firestore {
       allow create, update: if canManageScores() && isValidScorePrintout(code);
     }
 
+    // Worker checks the Firebase ID token against this empty collection before publishing scores.
+    match /roleplayScorePublishPermission/{documentId} {
+      allow list: if canManageScores();
+    }
+
     match /roleplay/{documentId} {
       allow read: if documentId == 'public' || isAdmin();
       allow create, update, delete: if isAdmin();

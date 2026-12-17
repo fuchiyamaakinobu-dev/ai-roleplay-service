@@ -9,8 +9,19 @@
     "LLM_ENABLED": "true"
   },
   "durable_objects": {
-    "bindings": [{ "name": "BUDGET", "class_name": "RoleplayBudget" }]
+    "bindings": [
+      { "name": "BUDGET", "class_name": "RoleplayBudget" },
+      { "name": "SCORES", "class_name": "RoleplayScoreLookup" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoleplayBudget"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["RoleplayBudget"] },
+    { "tag": "v2", "new_sqlite_classes": ["RoleplayScoreLookup"] }
+  ],
+  "ratelimits": [{
+    "name": "SCORE_LOOKUP_LIMIT",
+    "namespace_id": "27502",
+    "simple": { "limit": 20, "period": 60 }
+  }],
   "observability": { "enabled": false }
 }
