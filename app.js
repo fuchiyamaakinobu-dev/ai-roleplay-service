@@ -3222,7 +3222,9 @@ function inspectionGlassDamageQuestions(text) {
       questions.push(combined.trim());
     }
     // 音声認識が列挙の途中で句点を入れた場合だけ、次の節へ対象物を引き継ぐ。
-    continuationStart = /(?:とか|や|の)\s*。$/.test(clause[0]) && !/\n/.test(combined) ? start : null;
+    continuationStart = (/(?:とか|や|の)(?:ですね)?\s*。$/.test(clause[0])
+      || (continuationStart !== null && /^\s*(?:ええ|えーと|えっと|あの)\s*。$/.test(clause[0])))
+      && !/\n/.test(combined) ? start : null;
   }
   return questions;
 }
@@ -6686,6 +6688,21 @@ function handleScriptedStaffReply(text) {
   }
 
   if (closingIntent && !state.proposedAppointment) {
+    const recap = normalizeScriptedText(text);
+    const appointment = !isPickupInspectionScenario() && !state.inspectionBookingCancelled
+      && /ご?予約(?:を)?(?:承りました|お取りしました)/.test(recap)
+      && !inspectionAppointmentBeforeAvailableFrom(text)
+      ? inspectionAppointmentProposalMatch(text) : null;
+    if (appointment) {
+      state.proposedAppointment = appointment;
+      state.inspectionAppointmentIncomplete = false;
+      state.inspectionClosingPending = true;
+      rememberFutureScriptedAchievements(text, -1);
+      state.turn += 1;
+      addMessage("customer", "分かりました。", {audioId:"inspection_explained_lock_and_arrival_customer"});
+      renderProgress();
+      return;
+    }
     const analysis = {
       scripted: true,
       stepKey: step.key,

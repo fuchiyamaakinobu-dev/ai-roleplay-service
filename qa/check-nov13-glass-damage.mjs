@@ -37,5 +37,13 @@ assert.match(compoundSession.run('state.transcript.at(-1).text'),/3万/);
 await compoundSession.say('オイル交換は必要ですか？');
 assert.match(compoundSession.run('state.transcript.at(-1).text'),/オイル/);
 count+=2;
+const december = session('vehicle-inspection-phone-followup', async()=>null);
+december.run('state.scriptStep=7;startSpeechInputAfterCustomer=()=>{};');
+await december.say('はい。えっと、フロントガラスとかヘッドライトとかですね。ええ。割れとかひびとか、そういうのはございませんか？');
+assert.equal(december.run('state.transcript.at(-1).text'),'大丈夫ですよ。');
+await december.say('はい、それでは佐藤様、あの、8月の10日午前10時から、ええヤリスの車検とオイル交換でご予約承りました。で、ええ。作業中は店内でお待ちいただく形になります。');
+assert.equal(december.run('state.transcript.at(-1).text'),'分かりました。');
+assert.match(december.run('scoreScriptedRoleplay().judgements.join(" ")'), /損傷確認: ○/);
+count+=3;
 console.log(`ガラス・灯火類 ${count} 条件 OK`);
 
