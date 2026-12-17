@@ -128,7 +128,7 @@
 
   function startApp() {
     const script = document.createElement("script");
-    script.src = "./app.js?v=20261214-1";
+    script.src = "./app.js?v=20261217-1";
     document.body.appendChild(script);
   }
 
