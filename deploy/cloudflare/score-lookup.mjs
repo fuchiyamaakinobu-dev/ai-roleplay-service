@@ -6,7 +6,6 @@ const whole = (value, max = 500) => Number.isInteger(value) && value >= 0 && val
 const points = value => typeof value === 'number' && value >= 0 && value <= 100;
 const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
 const month = value => typeof value === 'string' && /^\d{4}-\d{2}$/.test(value);
-const label = value => typeof value === 'string' && /^スタッフ [0-9]{2,3}$/.test(value);
 const revision = value => typeof value === 'string' && /^[a-f0-9-]{36}$/.test(value);
 const fields = (value, keys) => value && typeof value === 'object'
   && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
@@ -20,7 +19,7 @@ function validOverview(entry) {
   return fields(entry, ['key','rows','attempts','average','phases','monthly'])
     && whole(entry.attempts) && (entry.attempts ? points(entry.average) : entry.average === null)
     && list(entry.rows, entry.attempts, row =>
-      fields(row, ['label','rank','attempts','average']) && label(row.label) && points(row.average)
+      fields(row, ['label','rank','attempts','average']) && isStaffCode(row.label) && points(row.average)
       && whole(row.rank, 500) && row.rank > 0 && whole(row.attempts, entry.attempts) && row.attempts > 0)
     && phases(entry.phases) && list(entry.monthly, 8, item =>
       fields(item, ['date','score']) && month(item.date) && points(item.score));
@@ -45,7 +44,7 @@ function validPublication(data) {
     && scenarios(board.scenarios, validOverview)
     && profiles && typeof profiles === 'object' && !Array.isArray(profiles)
     && list(Object.entries(profiles), 500, ([code, profile]) => isStaffCode(code)
-      && fields(profile, ['revision','label','scenarios']) && profile.revision === board.revision && label(profile.label)
+      && fields(profile, ['revision','label','scenarios']) && profile.revision === board.revision && profile.label === code
       && scenarios(profile.scenarios, validPersonal) && profile.scenarios.some(scenario => scenario.attempts > 0));
 }
 

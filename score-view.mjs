@@ -1,4 +1,4 @@
-import { SCENARIOS, PHASES, feedbackPhases } from "./score-data.mjs";
+import { SCENARIOS, PHASES, feedbackPhases, isStaffCode } from "./score-data.mjs";
 
 function element(tag, value, className) {
   const node = document.createElement(tag);
@@ -122,7 +122,8 @@ export function renderRanking(container, boardEntry, ownLabel) {
     container.append(element("p", "このシナリオの採点結果はまだありません。", "muted"));
     return;
   }
-  container.append(table(["順位", "参加者", "平均", "練習回数"], boardEntry.rows.map(row => ({
+  const participantHeading = boardEntry.rows.every(row => isStaffCode(row.label)) ? "社員コード" : "参加者";
+  container.append(table(["順位", participantHeading, "平均", "練習回数"], boardEntry.rows.map(row => ({
     values: [row.rank + "位", row.label + (ownLabel === row.label ? "（あなた）" : ""),
       row.average.toFixed(1) + "点", row.attempts + "回"],
     highlighted: ownLabel === row.label

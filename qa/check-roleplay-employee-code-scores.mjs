@@ -62,13 +62,16 @@ try {
   assert.equal((await call("publish",second,"admin-test-token")).status,200);
   const published = await call("overview");
   assert.equal(published.headers.get("Cache-Control"),"no-store");
-  assert.doesNotMatch(await published.text(), /profiles|10010[12]|保存時だけの発話|transcript/);
+  const overview = await published.json();
+  assert.deepEqual(overview.scenarios[0].rows.map(row => row.label).sort(), ["100101", "100102"]);
+  assert.doesNotMatch(JSON.stringify(overview), /profiles|保存時だけの発話|transcript/);
   const reply = await call("lookup",{code:"100101"});
   const score = await reply.json();
   assert.equal(reply.status,200);
   assert.equal(score.profile.scenarios[0].latest,90);
   assert.equal(score.previous.profile.scenarios[0].latest,80);
-  assert.doesNotMatch(JSON.stringify(score), /profiles|10010[12]|保存時だけの発話|transcript|email/);
+  assert.equal(score.profile.label, "100101");
+  assert.doesNotMatch(JSON.stringify(score.profile), /profiles|100102|保存時だけの発話|transcript|email/);
   assert.equal((await call("lookup",{code:"100103"})).status,404);
   assert.equal((await call("lookup",{code:"999999"})).status,400);
   assert.equal((await call("lookup",{code:"100101",pdf:true})).status,400);

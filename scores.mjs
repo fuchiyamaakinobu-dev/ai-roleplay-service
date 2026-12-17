@@ -45,7 +45,7 @@ function paint() {
     elements.personalStatus.textContent = "このシナリオの採点結果はまだありません。上部で別のシナリオを選べます。";
   } else {
     const scenario = SCENARIOS.find(entry => entry.key === personal.key);
-    elements.personalStatus.textContent = "社員コード " + unlocked.code + "  ｜  " + scenario.name + "  ｜  " + unlocked.profile.label;
+    elements.personalStatus.textContent = "社員コード " + unlocked.code + "  ｜  " + scenario.name;
     renderPersonal(elements.report, personal, team);
   }
 }
