@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>成績管理 | AI接客ロープレ</title>
   <link rel="stylesheet" href="./scores.css">
+  <script src="./llm-public-config.js?v=20261015-1"></script>
   <script type="module" src="./scores-admin.mjs"></script>
 </head>
 <body>
@@ -27,30 +28,23 @@
     <p id="status" class="notice" role="status"></p>
 
     <section class="panel management" id="management" hidden aria-label="成績管理の操作">
-      <div class="management-grid">
-        <section aria-labelledby="accessHeading">
-          <h2 id="accessHeading">個人の成績を見られるスタッフ</h2>
-          <form id="accessForm" class="form-grid">
-            <label>Googleメール<input name="email" type="email" maxlength="254" required></label>
-            <label>社員コード<input name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label>
-            <button type="submit">登録</button>
-          </form>
-          <ul id="roster" class="roster"></ul>
-        </section>
-        <section aria-labelledby="publishHeading">
-          <h2 id="publishHeading">ランキングと個人票を更新</h2>
-          <p>直近500件の保存結果から集計します。匿名ランキングと全体の分析は、成績画面を開いた誰でも見られます。</p>
-          <button class="primary" id="publish" type="button">最新の成績を反映する</button>
-          <h2>前回配布した個人票</h2>
-          <p>前回のZIPを展開し、ファイル名が「個人票_社員コード.pdf」の本人用PDFを選択します。</p>
-          <form id="archiveForm" class="toolbar-field">
-            <label for="archiveFiles">個人票PDF</label>
-            <input type="file" id="archiveFiles" accept="application/pdf,.pdf" multiple required>
-            <div><button type="submit">前回の成績表を登録</button></div>
-          </form>
-        </section>
-      </div>
+      <h2>ランキングと個人票を更新</h2>
+      <p>直近500件の保存結果を集計します。匿名ランキングと全体の分析は全員が見られます。個人の集計成績は、該当する社員コードで開けます。</p>
+      <button class="primary" id="publish" type="button">最新の成績を反映する</button>
       <p id="adminStatus" class="notice" role="status"></p>
+      <h2>保管済みの個人票PDF</h2>
+      <p>管理者用の保管欄です。登録するときはファイル名を「個人票_社員コード.pdf」にしてください。</p>
+      <form id="archiveForm" class="toolbar-field">
+        <label for="archiveFiles">個人票PDF</label>
+        <input type="file" id="archiveFiles" accept="application/pdf,.pdf" multiple required>
+        <div><button type="submit">PDFを保管</button></div>
+      </form>
+      <form id="archiveOpenForm" class="toolbar-field">
+        <label for="archiveCode">社員コード</label>
+        <input id="archiveCode" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required>
+        <div><button type="submit">保管済みPDFを探す</button></div>
+      </form>
+      <p id="archiveStatus" class="notice" role="status"></p>
     </section>
   </main>
 </body>

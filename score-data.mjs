@@ -131,7 +131,7 @@ export function buildScoreView(records, staffCodes, revision) {
     [codes[index], codes[swap]] = [codes[swap], codes[index]];
   }
   const labels = new Map(codes.map((code, index) => [code, "スタッフ " + String(index + 1).padStart(2, "0")]));
-  const profiles = new Map([...new Set(staffCodes)].filter(isStaffCode).map(code => [
+  const profiles = new Map([...new Set(staffCodes ?? codes)].filter(isStaffCode).map(code => [
     code, { revision, label: labels.get(code) || "", scenarios: [] }
   ]));
 
