@@ -573,7 +573,7 @@ function renderCustomerSpeechIndicator(progressVisible) {
     { buttonKey: "waiting", label: "来店・待ち方確認", keys: ["explained_duration_and_wait", "confirmed_waiting"], done: passed("explained_duration_and_wait") || passed("confirmed_waiting") || anyStaffText(explainsWaiting), na: notApplicable("explained_duration_and_wait") && notApplicable("confirmed_waiting"), staffText: "当日はご来店いただき、店内でお待ちになりますか。", responseText: "出かける可能性があるので、一応代車を用意してほしいんですが、できますか？", audioId: "inspection_waiting_followup_loaner_request" },
     { buttonKey: "loaner", label: "代車案内", keys: ["explained_loaner"], done: passed("explained_loaner"), na: notApplicable("explained_loaner"), staffText: "早めのご予約ですので、代車をご用意できます。", responseText: "お願いします。", audioId: "inspection_booking_invitation_accept_customer" },
     { buttonKey: "bookingTime", label: "予約手続き時間", keys: ["confirmed_booking_time"], done: passed("confirmed_booking_time"), na: notApplicable("confirmed_booking_time"), staffText: "このまま予約手続きを進めます。10分程度お時間をいただきますが、よろしいでしょうか。", responseText: "大丈夫ですよ。", audioId: "inspection_confirmed_booking_time_customer" },
-    { buttonKey: "documents", label: "荷物・必要書類", keys: ["explained_documents"], done: passed("explained_documents"), na: notApplicable("explained_documents"), staffText: "当日は車内と荷室の荷物を降ろし、車検証、自賠責保険証明書、納税証明書をお持ちください。", responseText: "はい。", audioId: "inspection_explained_documents_customer" },
+    { buttonKey: "documents", label: "荷物・必要書類", keys: ["explained_documents"], done: passed("explained_documents"), na: notApplicable("explained_documents"), staffText: "当日は車内と荷室の荷物を降ろしてください。車検証。自賠責の証明書。納税証明書。この3点をお持ちください。", responseText: "はい。", audioId: "inspection_explained_documents_customer" },
     { buttonKey: "lockArrival", label: "ロックナット・15分前", keys: ["explained_lock_and_arrival"], done: passed("explained_lock_and_arrival"), na: notApplicable("explained_lock_and_arrival"), staffText: "ロックナットを使用している場合はキーまたはアダプターをお持ちいただき、受付の15分前にご来店ください。", responseText: "分かりました。", audioId: "inspection_explained_lock_and_arrival_customer" },
     { buttonKey: "reminder", label: "3日前確認連絡", keys: ["confirmed_reminder_contact"], done: passed("confirmed_reminder_contact"), na: notApplicable("confirmed_reminder_contact"), staffText: "入庫日の3日前に確認のお電話をいたします。この携帯へのご連絡でよろしいでしょうか。", responseText: "この携帯にお願いします。", audioId: "inspection_confirmed_reminder_contact_customer" },
     { buttonKey: "recap", label: "入庫日時最終確認", keys: ["recapped_appointment"], done: passed("recapped_appointment"), na: notApplicable("recapped_appointment"), staffText: "佐藤様、8月30日午前10時、代車をご用意してお待ちしております。", responseText: "お願いします。", audioId: "inspection_recapped_appointment_customer" },
@@ -5568,6 +5568,11 @@ function handleInspectionInstructionReply(text) {
     return true;
   };
   if (/^(?:はい[。、]*)?ありがとうございます[。！!]*$/.test(n)) return replyWithAudio('inspection_thanked_customer_customer');
+  if (state.inspectionPickupOutcome === "pickup"
+    && /(?:来ていただく|来店いただく).{0,12}(?:取りに|引取に|引き取りに)伺う/.test(n)
+    && /(?:用意|準備).{0,32}よろしいですか/.test(n)) {
+    return replyWithAudio('inspection_explained_lock_and_arrival_customer');
+  }
   if (/代わりの出した.*必要(?:ですか|でしょうか)/.test(n)) {
     state.inspectionLoanerRequested = true;
     state.inspectionWaitingMethod = 'loaner';
@@ -5600,6 +5605,26 @@ function handleScriptedStaffReply(text) {
     continueSpeechInputWithoutCustomerReply("音声入力中です。案内の続きを話してください。");
     return;
   }
+  // 来店への取り違えは他の返答候補より先に、一度だけ訂正する。
+  if (hasInspectionPickupVisitConflict(text)) {
+    const conflictKey = "inspection-pickup-route-conflict";
+    const correctionCount = state.questionRepeats[conflictKey] || 0;
+    if (correctionCount === 0) {
+      state.questionRepeats[conflictKey] = 1;
+      state.turn += 1;
+      addMessage("customer", "今回は引き取りでお願いしたいです。", {
+        audioId: "inspection_pickup_still_requested"
+      });
+      els.speechNote.textContent = "引取受付済みです。来店案内へ戻らず、引取場所・日時の案内を続けてください。";
+      renderProgress();
+      return;
+    }
+    els.speechNote.textContent = "引取受付済みです。同じ訂正を繰り返さず、引取の案内を続けてください。";
+    renderProgress();
+    continueSpeechInputWithoutCustomerReply("音声入力中です。引取の案内を続けてください。");
+    return;
+  }
+
   if (answerInspectionAddressConfirmation(text)) return;
   if (answerInspectionNearbyStore(text)) return;
   if (answerInspectionServiceDismissal(text)) return;
@@ -5958,28 +5983,6 @@ function handleScriptedStaffReply(text) {
   // 後工程へ到達した際に、すでに聞いた内容を再質問しないための記録であり、
   // この時点で会話順序を強制的に進めるものではない。
   rememberFutureScriptedAchievements(text, state.scriptStep);
-
-  // 自宅への引取を受付済みなのに、後続案内が「ご来店」「店内待ち」へ
-  // 戻った場合は一度だけ受付方法を訂正する。説明済みの書類などは上で
-  // 採点証拠として保持し、同じ訂正を繰り返さず音声入力を継続する。
-  if (hasInspectionPickupVisitConflict(text)) {
-    const conflictKey = "inspection-pickup-route-conflict";
-    const correctionCount = state.questionRepeats[conflictKey] || 0;
-    if (correctionCount === 0) {
-      state.questionRepeats[conflictKey] = 1;
-      state.turn += 1;
-      addMessage("customer", "今回は引き取りでお願いしたいです。", {
-        audioId: "inspection_pickup_still_requested"
-      });
-      els.speechNote.textContent = "引取受付済みです。来店案内へ戻らず、引取場所・日時の案内を続けてください。";
-      renderProgress();
-      return;
-    }
-    els.speechNote.textContent = "引取受付済みです。同じ訂正を繰り返さず、引取の案内を続けてください。";
-    renderProgress();
-    continueSpeechInputWithoutCustomerReply("音声入力中です。引取の案内を続けてください。");
-    return;
-  }
 
   // 走行距離・作業時間などを案内し忘れても、スタッフが予約日時・予約手続き・
   // 来店時の待ち方へ進もうとした時点で、引取相談を一度だけ開始する。
@@ -7279,7 +7282,7 @@ function inspectionStoreWaitingCandidate(text) {
   if (state.inspectionPickupOutcome === 'pickup'
     || state.inspectionPickupActive && state.inspectionPickupPhase !== 'resolved') return null;
   const q = inspectionLastQuestionClause(text);
-  const explicitWaitingOffer = /お待ちいただ(?:く|いて).{0,35}(?:いかが|よろしい(?:ですか|でしょうか))/.test(normalizeScriptedText(q))
+  const explicitWaitingOffer = /お待ちいただ(?:く|いて).{0,45}(?:いかが|よろしい(?:ですか|でしょうか)|どのようにいたしましょう|どうされますか)/.test(normalizeScriptedText(q))
     && !/(?:待てません|待つことはできません|お待ちいただけません)/.test(q);
   if ((!asksInspectionWaitingMethodConfirmation(q) && !hasCompleteInspectionWaitingProposal(text) && !explicitWaitingOffer)
     || /(?:それとも|どちら|どっち|代車|引取)/.test(q)) return null;
@@ -7891,6 +7894,11 @@ function inspectionNeedsMeaningSelection(text, question, scheduleCandidate) {
 }
 
 function handleInspectionLlmReply(text) {
+  if (hasInspectionPickupVisitConflict(text)
+    || state.inspectionPickupOutcome === "pickup"
+      && /(?:来ていただく|来店いただく).{0,12}(?:取りに|引取に|引き取りに)伺う/.test(normalizeScriptedText(text))) {
+    return handleScriptedStaffReply(text);
+  }
   if (state.proposedAppointment && isInspectionAcknowledgementOnlyAfterAppointment(text)) {
     return handleScriptedStaffReply(text);
   }
@@ -8658,6 +8666,12 @@ function inspectionVoluntaryInsuranceGuidance() {
   return brought && explained;
 }
 
+function hasUnclearInspectionDocumentGuidance(text) {
+  const normalized = normalizeScriptedText(text);
+  return /地場所検証/.test(normalized)
+    && /(?:納税証明|持参|お持ち|3点|三点)/.test(normalized);
+}
+
 function scoreScriptedRoleplay() {
   const storageEvidence = inspectionStorageScoringEvidence();
   const notApplicableReasons = new Map(
@@ -8791,11 +8805,15 @@ function scoreScriptedRoleplay() {
     if (storageEvidence.storage && metric.key === "explained_loaner") return "代車の必要性確認";
     return metric.label;
   };
+  const unclearDocuments = !achieved.explained_documents
+    && state.transcript.some(message => message.role === "staff" && hasUnclearInspectionDocumentGuidance(message.text));
   const missedItems = applicableScoring.filter((metric) => !achieved[metric.key]).map((metric) => ({
     key: metric.key,
     label: scoringLabel(metric),
     points: metric.points,
-    detail: improvementFor(metric)
+    detail: metric.key === "explained_documents" && unclearDocuments
+      ? "必要書類の一部が聞き取り不明でした。「車検証。自賠責の証明書。納税証明書。この3点をお持ちください」と一つずつ区切って案内しましょう。"
+      : improvementFor(metric)
   }));
   const improve = missedItems
     .filter((item) => !(recapDateMismatch && item.key === "recapped_appointment"))
@@ -8826,7 +8844,8 @@ function scoreScriptedRoleplay() {
       ? "要改善（最低条件未達・20点減点）"
       : notApplicableReasons.has(metric.key)
       ? (reason ? "対象外（" + reason + "）" : "対象外")
-      : achieved[metric.key] ? "○" : "要改善";
+      : achieved[metric.key] ? "○"
+      : metric.key === "explained_documents" && unclearDocuments ? "聞き取り不明（要確認）" : "要改善";
     return `${scoringLabel(metric)}: ${status}${attempts.length > 1 ? `（${attempts.length}回発話）` : ""}`;
   });
 
