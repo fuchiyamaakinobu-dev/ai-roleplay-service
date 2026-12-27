@@ -62,5 +62,14 @@ const waitingReview = session('vehicle-inspection-phone-followup', async()=>null
 waitingReview.run('state.scriptStep=7;state.transcript=[{role:"staff",text:"作業は90分程度でございます。"}];startSpeechInputAfterCustomer=()=>{};');
 await waitingReview.say('作業中は店内でお待ちいただくいただくことが可能ですが、どのようにいたしましょう。');
 assert.equal(waitingReview.run('state.transcript.at(-1).audioId'),'inspection_duration_accepted_wait_in_store');
+for (const wording of ['作業中は店内でお待ちいただけますが、どうされますか？', '店内でお待ちいただけますが、どうしますか？']) {
+  const followup = session('vehicle-inspection-phone-followup', async()=>null);
+  followup.run('state.scriptStep=7;state.transcript=[{role:"staff",text:"作業は90分程度でございます。"}];startSpeechInputAfterCustomer=()=>{};');
+  await followup.say(wording);
+  assert.equal(followup.run('state.transcript.at(-1).audioId'),'inspection_duration_accepted_wait_in_store');
+  followup.run('state.inspectionWaitingMethod="loaner";state.inspectionLoanerRequested=true;');
+  assert.equal(followup.run('inspectionStoreWaitingCandidate('+JSON.stringify(wording)+')'), null);
+  assert.equal(followup.run('state.inspectionWaitingMethod'), 'loaner');
+}
 console.log(`ガラス・灯火類と実施履歴の返答確認 OK`);
 
