@@ -45,5 +45,22 @@ await december.say('はい、それでは佐藤様、あの、8月の10日午前
 assert.equal(december.run('state.transcript.at(-1).text'),'分かりました。');
 assert.match(december.run('scoreScriptedRoleplay().judgements.join(" ")'), /損傷確認: ○/);
 count+=3;
-console.log(`ガラス・灯火類 ${count} 条件 OK`);
+for (const phrase of ['自賠責証書', '自賠責の証明書']) {
+  const line = '荷物を降ろしてください。車検証。' + phrase + '。納税証明書。この3点をお持ちください。';
+  assert.equal(december.run('hasInspectionDocumentGuidance(normalizeScriptedText(' + JSON.stringify(line) + '))'), true);
+}
+december.run('state.transcript=[{role:"staff",text:"納税証明書、ええ、地場所検証。この3点をお持ちください。荷物は降ろしてください。"}]');
+assert.match(december.run('scoreScriptedRoleplay().judgements.join(" ")'), /聞き取り不明（要確認）/);
+const pickupReview = session('vehicle-inspection-pickup-delivery', async()=>null);
+pickupReview.run('state.scriptStep=7;state.inspectionPickupActive=true;state.inspectionPickupOutcome="pickup";state.inspectionPickupPhase="location";startSpeechInputAfterCustomer=()=>{};');
+await pickupReview.say('ありがとうございます。では、9月の12日ご来店で大丈夫でしょうか？');
+assert.equal(pickupReview.run('state.transcript.at(-1).text'),'今回は引き取りでお願いしたいです。');
+await pickupReview.say('それでは、来ていただく時、ああ、取りに伺うときに用意していただきたいものがございますが、よろしいですか？');
+assert.equal(pickupReview.run('state.transcript.at(-1).text'),'分かりました。');
+assert.equal(pickupReview.run('state.inspectionPickupOutcome'),'pickup');
+const waitingReview = session('vehicle-inspection-phone-followup', async()=>null);
+waitingReview.run('state.scriptStep=7;state.transcript=[{role:"staff",text:"作業は90分程度でございます。"}];startSpeechInputAfterCustomer=()=>{};');
+await waitingReview.say('作業中は店内でお待ちいただくいただくことが可能ですが、どのようにいたしましょう。');
+assert.equal(waitingReview.run('state.transcript.at(-1).audioId'),'inspection_duration_accepted_wait_in_store');
+console.log(`ガラス・灯火類と実施履歴の返答確認 OK`);
 
