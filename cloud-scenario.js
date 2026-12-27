@@ -128,7 +128,7 @@
 
   function startApp() {
     const script = document.createElement("script");
-    script.src = "./app.js?v=inspection-dialogue-2";
+    script.src = "./app.js?v=inspection-dialogue-3";
     document.body.appendChild(script);
   }
 

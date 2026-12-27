@@ -7282,8 +7282,11 @@ function inspectionStoreWaitingCandidate(text) {
   if (state.inspectionPickupOutcome === 'pickup'
     || state.inspectionPickupActive && state.inspectionPickupPhase !== 'resolved') return null;
   const q = inspectionLastQuestionClause(text);
-  const explicitWaitingOffer = /お待ちいただ(?:く|いて).{0,45}(?:いかが|よろしい(?:ですか|でしょうか)|どのようにいたしましょう|どうされますか)/.test(normalizeScriptedText(q))
-    && !/(?:待てません|待つことはできません|お待ちいただけません)/.test(q);
+  const waitingQuestion = normalizeScriptedText(q);
+  const offerSource = /^(?:どう(?:され|し)ますか|どのようにいたしましょう)[。！？?]*$/.test(waitingQuestion)
+    ? normalizeScriptedText(text) : waitingQuestion;
+  const explicitWaitingOffer = /お待ちいただ(?:く|いて|けます).{0,45}(?:いかが|よろしい(?:ですか|でしょうか)|どのようにいたしましょう|どう(?:され|し)ますか)/.test(offerSource)
+    && !/(?:待てません|待つことはできません|お待ちいただけません|それとも|どちら|代車|引取)/.test(offerSource);
   if ((!asksInspectionWaitingMethodConfirmation(q) && !hasCompleteInspectionWaitingProposal(text) && !explicitWaitingOffer)
     || /(?:それとも|どちら|どっち|代車|引取)/.test(q)) return null;
   if (isPickupInspectionScenario() && hasCompleteInspectionAppointmentProposal(text)
